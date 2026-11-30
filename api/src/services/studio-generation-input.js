@@ -1,6 +1,15 @@
 const cleanText = (value, limit) => typeof value === 'string' ? value.trim().slice(0, limit) : '';
 const validUuid = (value) => typeof value === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
 
+export function stripStudioTrackMetadata(description) {
+  return (description || '').replace(/\s*\[(?:task_id|generation_variant):\s*[^\]]*\]\s*/gi, ' ').trim();
+}
+
+export function studioVariantDescriptions(description) {
+  const cleanDescription = stripStudioTrackMetadata(description);
+  return [0, 1].map((index) => [cleanDescription, `[generation_variant: ${index}]`].filter(Boolean).join('\n\n'));
+}
+
 function inputError(message) {
   const error = new Error(message);
   error.status = 400;

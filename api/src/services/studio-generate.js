@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import { pool, setJWTClaims } from '../db.js';
-import { normalizeStudioGeneration as normalizeInput, studioSunoPayload } from './studio-generation-input.js';
+import { normalizeStudioGeneration as normalizeInput, studioSunoPayload, studioVariantDescriptions } from './studio-generation-input.js';
 import { readAudioReference } from './studio-audio-reference.js';
 import { getAvailableVoice } from './voice-profile-worker.js';
 
@@ -84,11 +84,13 @@ export async function createStudioGeneration(req, res, next) {
     }
 
     const description = input.mode === 'custom' ? input.lyrics || input.style : input.prompt;
+    const [firstDescription, secondDescription] = studioVariantDescriptions(description);
     const created = await client.query(
       `INSERT INTO public.tracks (user_id, title, description, lyrics, status, is_public, audio_reference_url)
-       VALUES ($1,$2,$3,$4,'pending',false,$5),($1,$2,$3,$4,'pending',false,$5)
+       VALUES ($1,$2,$3,$5,'pending',false,$6),($1,$2,$4,$5,'pending',false,$6)
        RETURNING id, title, status, audio_url, cover_url, duration`,
-      [req.user.id, input.title || 'Новый трек', description, input.instrumental ? null : input.lyrics || null, audioReferenceUrl ?? null],
+      [req.user.id, input.title || 'Новый трек', firstDescription, secondDescription,
+        input.instrumental ? null : input.lyrics || null, audioReferenceUrl ?? null],
     );
     const generationParams = { ...input, use_promo: input.usePromo === true, audioReference: undefined, audio_reference_url: audioReferenceUrl, studio_payload_hash: payloadHash, dispatch_state: 'dispatching' };
     const trackIds = created.rows.map((track) => track.id);

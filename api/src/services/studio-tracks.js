@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { pool } from '../db.js';
 import { requireAuth } from '../middleware/auth.js';
+import { stripStudioTrackMetadata } from './studio-generation-input.js';
 
 // ─── Studio · библиотека треков ──────────────────────────────────────────────
 // Вынесено из routes/studio.js (лимит 350 строк): DTO трека и GET /tracks.
@@ -28,7 +29,7 @@ export function studioTrackDto(track) {
   return {
     id: track.id,
     title: track.title || 'Новый трек',
-    prompt: track.description || '',
+    prompt: stripStudioTrackMetadata(track.description),
     lyrics: track.lyrics || null,
     styleTags: '[]',
     instrumental: params?.instrumental === true,
