@@ -48,6 +48,21 @@ services:
         max-file: '3'
     build: ./api
     image: deploy-api:latest
+    environment:
+      LEGAL_TIMES_FONT_DIR: /opt/aimuza/legal-times
+    volumes:
+      - type: bind
+        source: ${LEGAL_TIMES_FONT_DIR_LOCAL:-C:/Windows/Fonts}/times.ttf
+        target: /opt/aimuza/legal-times/times.ttf
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${LEGAL_TIMES_FONT_DIR_LOCAL:-C:/Windows/Fonts}/timesbd.ttf
+        target: /opt/aimuza/legal-times/timesbd.ttf
+        read_only: true
+        bind:
+          create_host_path: false
   deno-functions:
     logging:
       driver: local

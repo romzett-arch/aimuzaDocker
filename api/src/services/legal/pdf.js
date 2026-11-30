@@ -1,5 +1,10 @@
-const escape=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { fail } from './core.js';
+import { escape, renderLetterhead } from './letter-layout.js';
+
 export function renderLetter(s,registeredAt) {
+  if(s.printing) return renderLetterhead(s,registeredAt);
   const lines=value=>escape(value).replace(/\n/g,'<br>');
   return `<!doctype html><html lang="ru"><meta charset="utf-8"><style>
   @page{size:A4;margin:22mm 20mm}body{font:12pt Arial,sans-serif;color:#172033;line-height:1.5}
@@ -16,6 +21,14 @@ export function renderLetter(s,registeredAt) {
 export async function makePdf(s,registeredAt) {
   const form=new FormData();
   form.append('files',new Blob([renderLetter(s,registeredAt)],{type:'text/html'}),'index.html');
+  if(s.printing) {
+    const dir=process.env.LEGAL_TIMES_FONT_DIR||'/opt/aimuza/legal/fonts';
+    for (const name of ['times.ttf','timesbd.ttf']) {
+      const font=await readFile(join(dir,name)).catch(()=>{throw fail(503,'Для печати не настроен шрифт Times New Roman','LEGAL_PRINT_FONT_MISSING');});
+      form.append('files',new Blob([font],{type:'font/ttf'}),name);
+    }
+    form.append('preferCssPageSize','true');
+  }
   const response=await fetch(`${process.env.GOTENBERG_URL||'http://gotenberg:3000'}/forms/chromium/convert/html`,{
     method:'POST',body:form,signal:AbortSignal.timeout(60000)
   });

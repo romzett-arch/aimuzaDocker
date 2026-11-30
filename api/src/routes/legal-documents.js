@@ -1,22 +1,8 @@
-import { ORG,route,member,scope,caseAccess,document,audit,snapshot,hash,uuid,text,choice,date,fail,revision } from '../services/legal/core.js';
+import { ORG,route,member,scope,document,audit,hash,uuid,text,choice,date,fail,revision } from '../services/legal/core.js';
+import { createDraft,editorValues,updateDraft } from '../services/legal/document-editor.js';
+import { previewPrint } from '../services/legal/document-print.js';
+import { registrationReplay,registerDocument } from '../services/legal/document-registration.js';
 
-async function references(c,m,b) {
-  if(b.case_id) await caseAccess(c,m,b.case_id);
-  else if(m.scope!=='all') throw fail(403,'Выберите доступное дело');
-  if(b.party_id) {
-    const p=await c.query('SELECT id FROM legal.parties WHERE id=$1 AND organization_id=$2',[uuid(b.party_id),ORG]);
-    if(!p.rowCount) throw fail(400,'Контрагент не найден');
-    if(m.scope!=='all') {
-      const cs=await caseAccess(c,m,b.case_id);
-      if(cs.party_id!==b.party_id) throw fail(403,'Выберите контрагента дела');
-    }
-  }
-  if(b.related_document_id) await document(c,m,b.related_document_id);
-  if(b.template_version_id) {
-    const t=await c.query('SELECT id FROM legal.template_versions WHERE id=$1 AND organization_id=$2',[uuid(b.template_version_id),ORG]);
-    if(!t.rowCount) throw fail(400,'Шаблон не найден');
-  }
-}
 export function documents(router) {
   router.get('/documents',route(async(c,req)=>{
     const m=await member(c,req.user),s=scope(m,'d','case_id');
@@ -37,13 +23,33 @@ export function documents(router) {
     return rows;
   }));
   router.post('/documents',route(async(c,req)=>{
+    const m=await member(c,req.user,true);
+    return createDraft(c,req.user,await editorValues(c,m,req.body));
+  }));
+  router.post('/documents/preview',route(async(c,req,res)=>{
+    const m=await member(c,req.user,true);
+    return previewPrint(c,req,res,await editorValues(c,m,req.body));
+  }));
+  router.post('/documents/finalize',route(async(c,req)=>{
     const m=await member(c,req.user,true),b=req.body;
-    await references(c,m,b);
-    const row=(await c.query(`INSERT INTO legal.documents(organization_id,case_id,party_id,template_version_id,related_document_id,title,kind,direction,recipient,external_number,received_at,body,created_by)
-      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING *`,
-      [ORG,b.case_id||null,b.party_id||null,b.template_version_id||null,b.related_document_id||null,text(b.title,300,true),choice(b.kind||'letter',['letter','claim','contract','other']),
-        choice(b.direction||'outgoing',['outgoing','incoming','internal']),text(b.recipient,3000),text(b.external_number,200),b.received_at?date(b.received_at).slice(0,10):null,text(b.body,100000),req.user.id])).rows[0];
-    await snapshot(c,req.user,row);await audit(c,req.user,'document.created','document',row.id,row.case_id);return row;
+    const values=await editorValues(c,m,b);
+    if(!values.letterhead_id) throw fail(400,'Выберите бланк');
+    const key=uuid(b.idempotency_key),requestHash=hash({values,preview_token:b.preview_token});
+    const replay=await registrationReplay(c,key,requestHash);
+    if(replay) {
+      await document(c,m,replay.document_id);
+      return {id:replay.document_id};
+    }
+    const draft=await createDraft(c,req.user,values,{validatePrint:false});
+    await registerDocument(c,req.user,draft,values,{key,requestHash,previewToken:b.preview_token,previewDocumentId:null});
+    return {id:draft.id};
+  }));
+  router.post('/documents/:id/preview',route(async(c,req,res)=>{
+    const m=await member(c,req.user,true),d=await document(c,m,req.params.id);
+    revision(d,req.body.revision);
+    if(d.status!=='draft') throw fail(409,'Предпросмотр доступен для черновика');
+    const values=await editorValues(c,m,req.body,d);
+    return previewPrint(c,req,res,{...d,...values});
   }));
   router.get('/documents/:id',route(async(c,req)=>{
     const m=await member(c,req.user),d=await document(c,m,req.params.id);
@@ -65,44 +71,19 @@ export function documents(router) {
     const m=await member(c,req.user,true),d=await document(c,m,req.params.id,true),b=req.body;
     revision(d,b.revision);
     if(d.status!=='draft') throw fail(409,'Редактировать можно только черновик');
-    const merged={...d,...Object.fromEntries(['case_id','party_id','template_version_id','related_document_id','title','kind','direction','recipient','external_number','received_at','body'].filter(k=>b[k]!==undefined).map(k=>[k,b[k]]))};
-    await references(c,m,merged);
-    // A document with existing files cannot be moved into a different scope.
-    if(merged.case_id!==d.case_id) throw fail(400,'Для другого дела создайте связанный документ');
-    const updated=(await c.query(`UPDATE legal.documents SET party_id=$2,template_version_id=$3,related_document_id=$4,title=$5,kind=$6,direction=$7,recipient=$8,
-      external_number=$9,received_at=$10,body=$11,revision=revision+1 WHERE id=$1 RETURNING *`,
-      [d.id,merged.party_id||null,merged.template_version_id||null,merged.related_document_id||null,text(merged.title,300,true),choice(merged.kind,['letter','claim','contract','other']),
-        choice(merged.direction,['outgoing','incoming','internal']),text(merged.recipient,3000),text(merged.external_number,200),merged.received_at?date(String(merged.received_at)).slice(0,10):null,text(merged.body,100000)])).rows[0];
-    await snapshot(c,req.user,updated);await audit(c,req.user,'document.updated','document',d.id,d.case_id); return updated;
+    return updateDraft(c,req.user,d.id,await editorValues(c,m,b,d));
   }));
   router.post('/documents/:id/register',route(async(c,req)=>{
     const m=await member(c,req.user,true),d=await document(c,m,req.params.id,true),b=req.body;
-    const key=uuid(b.idempotency_key),requestHash=hash({document_id:d.id,revision:b.revision});
-    await c.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))",['legal-register:'+key]);
-    const replay=(await c.query('SELECT * FROM legal.register_entries WHERE organization_id=$1 AND idempotency_key=$2',[ORG,key])).rows[0];
-    if(replay) {if(replay.request_hash!==requestHash) throw fail(409,'Ключ запроса уже использован');return replay;}
+    const key=uuid(b.idempotency_key),requestHash=hash({document_id:d.id,revision:b.revision,editor:b.editor,preview_token:b.preview_token});
+    const replay=await registrationReplay(c,key,requestHash);
+    if(replay) return replay;
     const existing=(await c.query('SELECT * FROM legal.register_entries WHERE document_id=$1',[d.id])).rows[0];
     if(existing) return existing;
     revision(d,b.revision);
     if(d.status!=='draft') throw fail(409,'Документ не является черновиком');
-    const files=(await c.query('SELECT id,name,sha256,status,purpose FROM legal.files WHERE document_id=$1 AND attached ORDER BY id',[d.id])).rows;
-    if(files.some(f=>f.status!=='ready')) throw fail(409,'Дождитесь проверки всех файлов. Отклонённые вложения нужно удалить из черновика.');
-    if(!d.body.trim() && !files.length) throw fail(400,'Добавьте текст или оригинал документа');
-    if(d.direction==='outgoing' && !d.recipient.trim()) throw fail(400,'Укажите адресата');
-    if(d.direction==='incoming' && !d.received_at) throw fail(400,'Укажите дату получения');
-    const org=(await c.query('SELECT id,name,details FROM legal.organizations WHERE id=$1 FOR SHARE',[ORG])).rows[0];
-    if(d.direction==='outgoing' && !org.details.trim()) throw fail(400,'Сначала заполните реквизиты организации в разделе бланков');
-    const template=d.template_version_id?(await c.query('SELECT * FROM legal.template_versions WHERE id=$1',[d.template_version_id])).rows[0]:{header:org.name,footer:'',body:''};
-    const year=(await c.query("SELECT extract(year FROM now() AT TIME ZONE 'Europe/Moscow')::int AS year")).rows[0].year;
-    const count=(await c.query(`INSERT INTO legal.register_counters(organization_id,direction,year,last_number) VALUES($1,$2,$3,1)
-      ON CONFLICT(organization_id,direction,year) DO UPDATE SET last_number=legal.register_counters.last_number+1 RETURNING last_number`,[ORG,d.direction,year])).rows[0].last_number;
-    const number=`АИМ-${{outgoing:'ИСХ',incoming:'ВХ',internal:'ВН'}[d.direction]}-${year}-${String(count).padStart(6,'0')}`;
-    const updated=(await c.query("UPDATE legal.documents SET status='registered',revision=revision+1 WHERE id=$1 RETURNING *",[d.id])).rows[0];
-    const v=await snapshot(c,req.user,updated,{organization:org,template,files,number});
-    const entry=(await c.query(`INSERT INTO legal.register_entries(organization_id,document_id,version_id,direction,year,sequence,number,registered_by,idempotency_key,request_hash)
-      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *`,[ORG,d.id,v.id,d.direction,year,count,number,req.user.id,key,requestHash])).rows[0];
-    await c.query("INSERT INTO legal.jobs(document_id,type) VALUES($1,'pdf')",[d.id]);
-    await audit(c,req.user,'document.registered','document',d.id,d.case_id,{number});return entry;
+    const values=b.editor ? await editorValues(c,m,b.editor,d) : d;
+    return registerDocument(c,req.user,d,values,{key,requestHash,previewToken:b.preview_token,saveEditor:!!b.editor});
   }));
   router.post('/documents/:id/state',route(async(c,req)=>{
     const m=await member(c,req.user,true),d=await document(c,m,req.params.id,true),b=req.body;
