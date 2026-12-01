@@ -1,8 +1,4 @@
-function isStorageAdmin(user) {
-  if (user?.role === 'service_role') return true;
-  const role = String(user?.app_role || '').toLowerCase();
-  return role === 'admin' || role === 'super_admin' || role === 'superadmin';
-}
+import { isStorageAdmin } from './storage-identity.js';
 
 export function assertOwnedMediaPath(user, bucket, filePath) {
   if (user?.role === 'service_role') return;

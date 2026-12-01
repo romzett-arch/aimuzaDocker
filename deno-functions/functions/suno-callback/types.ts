@@ -45,6 +45,7 @@ export interface MatchedTrack {
   status: string;
   audio_url?: string | null;
   master_audio_url?: string | null;
+  cover_url?: string | null;
   suno_audio_id?: string | null;
 }
 

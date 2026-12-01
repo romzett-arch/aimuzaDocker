@@ -6,14 +6,9 @@ import {
   getGenerationVariantIndex,
   stripTrackGenerationMetadata,
 } from "../_shared/track-generation-metadata.ts";
-import {
-  AUDIO_RECOVERY_REQUIRED_MESSAGE,
-  copyFirstAvailableFileToStorage,
-  isManagedTrackStorageUrl,
-} from "./audio-storage.ts";
+import { completeSunoTrack } from "../_shared/suno-completion/complete-track.ts";
 import { classifyTrackWithAI, processTrackAddons } from "./classification.ts";
-import { getDurationFromFfmpeg } from "./ffmpeg-duration.ts";
-import { claimSunoOriginalIngest, enqueuePlaybackMaster } from "./master-job.ts";
+import { getSunoAudioUrls, getSunoCoverUrls, hasDirectAudioSource } from "../_shared/suno-completion/provider-media.ts";
 import { getSunoErrorMessage, handleFailedTracksWithRefunds } from "./errors.ts";
 import { corsHeaders } from "./types.ts";
 import type { MatchedTrack, SunoCallbackPayload, SunoTrackData, TrackToFail } from "./types.ts";
@@ -35,37 +30,6 @@ function runBackgroundTask(task: Promise<unknown>) {
   void task.catch((error) => {
     console.error("Background task failed:", error);
   });
-}
-
-function hasDirectAudioSource(track: SunoTrackData): boolean {
-  return [
-    track.sourceAudioUrl,
-    track.source_audio_url,
-    track.audioUrl,
-    track.audio_url,
-  ].some((url) => typeof url === "string" && url.startsWith("http"));
-}
-
-async function resolveTrackDuration(
-  directDuration: unknown,
-  candidateUrls: Array<string | null | undefined>,
-): Promise<number | null> {
-  // The provider's duration is advisory and has been observed to describe the
-  // wrong generated variant. The stored audio file is the source of truth.
-  for (const url of candidateUrls) {
-    if (!url) continue;
-    const ffmpegDur = await getDurationFromFfmpeg(url);
-    if (ffmpegDur != null && ffmpegDur > 0) {
-      return ffmpegDur;
-    }
-  }
-
-  if (directDuration != null) {
-    const parsed = Math.round(Number(directDuration));
-    if (Number.isFinite(parsed) && parsed > 0) return parsed;
-  }
-
-  return null;
 }
 
 serve(async (req) => {
@@ -202,20 +166,11 @@ serve(async (req) => {
     let updatedCount = 0;
 
     // Normalize ALL Suno results — keep original indices intact, collect all URL variants
-    const normalizedSunoResults = tracks.map((track: SunoTrackData, idx: number) => {
-      const audioUrls = [
-        track.sourceAudioUrl, track.source_audio_url,
-        track.audioUrl, track.audio_url,
-        track.sourceStreamAudioUrl, track.source_stream_audio_url,
-        track.streamAudioUrl, track.stream_audio_url,
-      ].filter((u): u is string => typeof u === "string" && u.startsWith("http"));
-      const coverUrls = [
-        track.sourceImageUrl, track.source_image_url,
-        track.imageUrl, track.image_url,
-      ].filter((u): u is string => typeof u === "string" && u.startsWith("http"));
+    const normalizedSunoResults = tracks.map((track: SunoTrackData) => {
+      const audioUrls = getSunoAudioUrls(track);
+      const coverUrls = getSunoCoverUrls(track);
       const audioUrl = audioUrls[0] || null;
-      const coverUrl = coverUrls[0] || null;
-      return { ...track, audioUrl, audioUrls, coverUrl, coverUrls, originalIndex: idx };
+      return { ...track, audioUrl, audioUrls, coverUrls };
     });
 
     // Pending DB tracks (not yet completed/failed)
@@ -248,178 +203,36 @@ serve(async (req) => {
         continue;
       }
 
-      const {
-        id: sunoAudioId,
-        audioUrl,
-        duration,
-      } = track;
-
-      const coverUrl = track.coverUrl;
-
-      if (
-        sunoAudioId &&
-        trackToUpdate.suno_audio_id === sunoAudioId &&
-        isManagedTrackStorageUrl(trackToUpdate.audio_url) &&
-        isManagedTrackStorageUrl(trackToUpdate.master_audio_url)
-      ) {
-        console.log(`Track ${trackToUpdate.id} already saved for Suno audio ${sunoAudioId}, skipping duplicate callback processing`);
-        continue;
-      }
-
-      if (
-        sunoAudioId &&
-        trackToUpdate.suno_audio_id === sunoAudioId &&
-        isManagedTrackStorageUrl(trackToUpdate.audio_url)
-      ) {
-        await enqueuePlaybackMaster(supabaseAdmin, trackToUpdate.id, trackToUpdate.audio_url!);
-        await supabaseAdmin.from("tracks").update({
-          status: "completed",
-          processing_stage: "mastering_queued",
-          processing_progress: 85,
-          error_message: null,
-        }).eq("id", trackToUpdate.id).is("master_audio_url", null);
-        await supabaseAdmin.from("generation_logs").update({ status: "completed" }).eq("track_id", trackToUpdate.id);
-        console.log(`Track ${trackToUpdate.id} original is already stored; master job is queued`);
-        continue;
-      }
-
-      const ingestClaimed = await claimSunoOriginalIngest(
-        supabaseAdmin,
-        trackToUpdate.id,
-        sunoAudioId ? String(sunoAudioId) : null,
-      );
-      if (!ingestClaimed) {
-        console.log(`Track ${trackToUpdate.id} original ingest is already owned by another request`);
-        continue;
-      }
-
-      console.log(`Updating track ${trackToUpdate.id} (${trackToUpdate.title}) with Suno record[${recordIndex}]: ${audioUrl}`);
-
-      let finalAudioUrl: string | null =
-        sunoAudioId && trackToUpdate.suno_audio_id === sunoAudioId && isManagedTrackStorageUrl(trackToUpdate.audio_url)
-          ? trackToUpdate.audio_url || null
-          : null;
-      let finalCoverUrl = isManagedTrackStorageUrl(trackToUpdate.cover_url)
-        ? trackToUpdate.cover_url
-        : null;
-
-      try {
-        if (finalAudioUrl) {
-          console.log(`Reusing already stored Suno original: ${finalAudioUrl}`);
-        } else {
-        const audioFileName = `${trackToUpdate.id}.mp3`;
-        const storedAudioUrl = await copyFirstAvailableFileToStorage(
-          supabaseAdmin,
-          track.audioUrls,
-          "tracks",
-          `audio/${audioFileName}`,
-        );
-        if (storedAudioUrl) {
-          finalAudioUrl = storedAudioUrl;
-          console.log(`Audio copied to storage: ${finalAudioUrl}`);
-        } else {
-          console.error(`Failed to copy audio for track ${trackToUpdate.id}; keeping track in recovery-required state`);
-        }
-        }
-      } catch (audioErr) {
-        console.error(`Error copying audio:`, audioErr);
-      }
-
-      if (coverUrl) {
-        try {
-          const coverFileName = `${trackToUpdate.id}.jpg`;
-          const storedCoverUrl = await copyFirstAvailableFileToStorage(
-            supabaseAdmin,
-            track.coverUrls,
-            "tracks",
-            `covers/${coverFileName}`,
-          );
-          if (storedCoverUrl) {
-            finalCoverUrl = storedCoverUrl;
-            console.log(`Cover copied to storage: ${finalCoverUrl}`);
-          } else {
-            console.log(`Failed to copy cover; external provider URL will not be persisted`);
-          }
-        } catch (coverErr) {
-          console.error(`Error copying cover:`, coverErr);
-        }
-      }
-
+      const sunoAudioId = track.id;
       // Preserve description without duplicating task_id
       const descAlreadyHasTaskId = trackToUpdate.description?.includes("[task_id:");
       const updatedDescription = descAlreadyHasTaskId
         ? trackToUpdate.description
         : (trackToUpdate.description ? `${trackToUpdate.description}\n\n[task_id: ${taskId}]` : `[task_id: ${taskId}]`);
 
-      if (!finalAudioUrl) {
-        const { error: recoveryError } = await supabaseAdmin
-          .from("tracks")
-          .update({
-            audio_url: null,
-            cover_url: finalCoverUrl || null,
-            status: "failed",
-            error_message: AUDIO_RECOVERY_REQUIRED_MESSAGE,
-            suno_audio_id: sunoAudioId || null,
-            description: updatedDescription,
-          })
-          .eq("id", trackToUpdate.id);
+      const completion = await completeSunoTrack(
+        supabaseAdmin,
+        trackToUpdate,
+        {
+          audioId: sunoAudioId || null,
+          audioUrls: track.audioUrls,
+          coverUrls: track.coverUrls,
+          duration: track.duration,
+        },
+        { kind: "callback", description: updatedDescription },
+      );
+      if (completion.status !== "saved") continue;
+      updatedCount++;
 
-        if (recoveryError) {
-          console.error("Error marking track as recovery-required:", recoveryError);
-        } else {
-          await supabaseAdmin.from("generation_logs").update({ status: "failed" }).eq("track_id", trackToUpdate.id);
-        }
-        continue;
-      }
-
-      const durationSec = await resolveTrackDuration(duration, [finalAudioUrl, ...track.audioUrls]);
-
-      const { error: updateError } = await supabaseAdmin
-        .from("tracks")
-        .update({
-          audio_url: finalAudioUrl,
-          cover_url: finalCoverUrl || null,
-          ...(durationSec != null ? { duration: durationSec } : {}),
-          status: "processing",
-          processing_stage: "mastering_queued",
-          processing_progress: 85,
-          error_message: null,
-          suno_audio_id: sunoAudioId || null,
-          description: updatedDescription,
-        })
-        .eq("id", trackToUpdate.id);
-
-      if (updateError) {
-        console.error("Error updating track:", updateError);
-      } else {
-        try {
-          await enqueuePlaybackMaster(supabaseAdmin, trackToUpdate.id, finalAudioUrl);
-        } catch (queueError) {
-          console.error(`Could not queue master for track ${trackToUpdate.id}:`, queueError);
-          await supabaseAdmin.from("tracks").update({ processing_stage: "mastering_queue_failed" }).eq("id", trackToUpdate.id);
-          continue;
-        }
-        await supabaseAdmin.from("tracks").update({ status: "completed" })
-          .eq("id", trackToUpdate.id)
-          .is("master_audio_url", null);
-        await supabaseAdmin.from("generation_logs").update({ status: "completed" }).eq("track_id", trackToUpdate.id);
-        await supabaseAdmin.from("track_health_reports").upsert({
-          track_id: trackToUpdate.id,
-          normalization_status: "pending",
-          updated_at: new Date().toISOString(),
-        }, { onConflict: "track_id" });
-        console.log(`Track ${trackToUpdate.id} original saved; durable master job queued`);
-        updatedCount++;
-
-        await processTrackAddons(supabaseAdmin, trackToUpdate.id, trackToUpdate.title || "Untitled", finalCoverUrl, finalAudioUrl, taskId, sunoAudioId);
-
-        const originalDescription = stripTrackGenerationMetadata(trackToUpdate.description) || null;
-        const trackLyrics = trackToUpdate.lyrics || null;
-
-        runBackgroundTask(
-          classifyTrackWithAI(supabaseAdmin, trackToUpdate.id, originalDescription, trackLyrics),
-        );
-      }
+      await processTrackAddons(
+        supabaseAdmin, trackToUpdate.id, trackToUpdate.title || "Untitled",
+        completion.coverUrl, completion.audioUrl, taskId, sunoAudioId,
+      );
+      const originalDescription = stripTrackGenerationMetadata(trackToUpdate.description) || null;
+      const trackLyrics = trackToUpdate.lyrics || null;
+      runBackgroundTask(
+        classifyTrackWithAI(supabaseAdmin, trackToUpdate.id, originalDescription, trackLyrics),
+      );
     }
 
     return new Response(JSON.stringify({ success: true, updated: updatedCount }), {

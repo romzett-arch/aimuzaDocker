@@ -2,6 +2,8 @@ import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { buildHostedCheckoutUrl } from "./hosted-checkout.ts";
 import { createTopupPayment } from "../_shared/promo-topup.ts";
+import { getRobokassaCredentials, getRobokassaMode, robokassaMd5 } from "../_shared/robokassa-mode.ts";
+import { handleRobokassaAdminAction } from "./admin-mode.ts";
 
 const ALLOWED_ORIGINS = [
   "https://aimuza.ru",
@@ -20,110 +22,8 @@ function getCorsHeaders(req: Request) {
   };
 }
 
-const ROBOKASSA_MERCHANT_LOGIN = Deno.env.get("ROBOKASSA_MERCHANT_LOGIN") || "";
-const ROBOKASSA_PASSWORD1 = Deno.env.get("ROBOKASSA_PASSWORD1") || "";
-const ROBOKASSA_TEST_MODE = Deno.env.get("ROBOKASSA_TEST_MODE") === "true";
-
 const MIN_AMOUNT = 10;
 const MAX_AMOUNT = 150_000;
-
-function getMissingRequiredEnvNames() {
-  const requiredEnv = {
-    SUPABASE_URL: Deno.env.get("SUPABASE_URL"),
-    SUPABASE_SERVICE_ROLE_KEY: Deno.env.get("SUPABASE_SERVICE_ROLE_KEY"),
-    ROBOKASSA_MERCHANT_LOGIN,
-    ROBOKASSA_PASSWORD1,
-  };
-
-  return Object.entries(requiredEnv)
-    .filter(([, value]) => !value || !value.trim())
-    .map(([name]) => name);
-}
-
-function leftRotate(value: number, amount: number): number {
-  return (value << amount) | (value >>> (32 - amount));
-}
-
-function computeMD5(str: string): string {
-  const data = Array.from(new TextEncoder().encode(str));
-  const bitLength = data.length * 8;
-  data.push(0x80);
-
-  while (data.length % 64 !== 56) {
-    data.push(0);
-  }
-
-  for (let i = 0; i < 8; i++) {
-    data.push(Math.floor(bitLength / 2 ** (8 * i)) & 0xff);
-  }
-
-  let a0 = 0x67452301;
-  let b0 = 0xefcdab89;
-  let c0 = 0x98badcfe;
-  let d0 = 0x10325476;
-
-  const shifts = [
-    7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22,
-    5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20,
-    4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23,
-    6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21,
-  ];
-  const constants = Array.from({ length: 64 }, (_, i) =>
-    Math.floor(Math.abs(Math.sin(i + 1)) * 2 ** 32) >>> 0
-  );
-
-  for (let offset = 0; offset < data.length; offset += 64) {
-    const words = Array.from({ length: 16 }, (_, i) => {
-      const index = offset + i * 4;
-      return (
-        data[index] |
-        (data[index + 1] << 8) |
-        (data[index + 2] << 16) |
-        (data[index + 3] << 24)
-      ) >>> 0;
-    });
-
-    let a = a0;
-    let b = b0;
-    let c = c0;
-    let d = d0;
-
-    for (let i = 0; i < 64; i++) {
-      let f: number;
-      let g: number;
-
-      if (i < 16) {
-        f = (b & c) | (~b & d);
-        g = i;
-      } else if (i < 32) {
-        f = (d & b) | (~d & c);
-        g = (5 * i + 1) % 16;
-      } else if (i < 48) {
-        f = b ^ c ^ d;
-        g = (3 * i + 5) % 16;
-      } else {
-        f = c ^ (b | ~d);
-        g = (7 * i) % 16;
-      }
-
-      const next = d;
-      d = c;
-      c = b;
-      b = (b + leftRotate((a + f + constants[i] + words[g]) >>> 0, shifts[i])) >>> 0;
-      a = next;
-    }
-
-    a0 = (a0 + a) >>> 0;
-    b0 = (b0 + b) >>> 0;
-    c0 = (c0 + c) >>> 0;
-    d0 = (d0 + d) >>> 0;
-  }
-
-  return [a0, b0, c0, d0]
-    .flatMap((word) => [word & 0xff, (word >>> 8) & 0xff, (word >>> 16) & 0xff, (word >>> 24) & 0xff])
-    .map((byte) => byte.toString(16).padStart(2, "0"))
-    .join("");
-}
 
 // Робокасса InvId: числовой ID из последовательности, хранится как external_id
 // Вместо обрезки UUID используем timestamp + random для уникальности
@@ -141,19 +41,14 @@ serve(async (req) => {
   }
 
   try {
-    const missingEnvNames = getMissingRequiredEnvNames();
-    if (missingEnvNames.length > 0) {
-      console.error("Robokassa create config error:", {
-        missingEnvNames,
-      });
+    const supabaseUrl = Deno.env.get("SUPABASE_URL");
+    const supabaseServiceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+    if (!supabaseUrl?.trim() || !supabaseServiceKey?.trim()) {
       return json(cors, 503, {
-        error: "Платёжный шлюз Robokassa временно не настроен. Обратитесь к администратору.",
+        error: "Платёжный шлюз Робокассы временно не настроен",
         code: "robokassa_not_configured",
       });
     }
-
-    const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
-    const supabaseServiceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
     const supabase = createClient(supabaseUrl, supabaseServiceKey);
 
     // --- Auth ---
@@ -174,6 +69,25 @@ serve(async (req) => {
 
     // --- Validate input ---
     const body = await req.json();
+    if (!body || typeof body !== "object" || Array.isArray(body)) {
+      return json(cors, 400, { error: "Некорректный запрос" });
+    }
+    if (body.action !== undefined) {
+      const [status, response] = await handleRobokassaAdminAction(supabase, user.id, body);
+      return json(cors, status, response);
+    }
+    if (await getRobokassaMode(supabase) !== "live") {
+      return json(cors, 503, { error: "Пополнение через Робокассу временно недоступно" });
+    }
+    const credentials = getRobokassaCredentials("live");
+    if (!credentials) {
+      return json(cors, 503, {
+        error: "Платёжный шлюз Робокассы временно не настроен",
+        code: "robokassa_not_configured",
+      });
+    }
+    const { merchantLogin, password1 } = credentials;
+
     const amount = Number(body.amount);
     const paymentMethod = body.payment_method === undefined
       ? "sbp"
@@ -230,8 +144,8 @@ serve(async (req) => {
 
     // --- Подпись для Robokassa iFrame и Robokassa.pay.startOp с Receipt ---
     const signatureString =
-      `${ROBOKASSA_MERCHANT_LOGIN}:${outSum}:${invId}:${receiptForSignature}:${ROBOKASSA_PASSWORD1}`;
-    const signature = computeMD5(signatureString);
+      `${merchantLogin}:${outSum}:${invId}:${receiptForSignature}:${password1}`;
+    const signature = robokassaMd5(signatureString);
 
     if (paymentMethod === "all" || paymentMethod === "bank_card") {
       const bankCard = paymentMethod === "bank_card";
@@ -241,18 +155,18 @@ serve(async (req) => {
         bonus: payment.offer,
         payment_method: paymentMethod,
         payment_url: buildHostedCheckoutUrl({
-          merchantLogin: ROBOKASSA_MERCHANT_LOGIN,
+          merchantLogin,
           outSum,
           invId,
           description,
           encodedReceipt: receiptForSignature,
           signature,
-          isTest: ROBOKASSA_TEST_MODE,
+          isTest: false,
           email: user.email || undefined,
           preferredMethod: bankCard ? "BankCard" : undefined,
         }),
         ...(bankCard && { iframe_options: {
-          MerchantLogin: ROBOKASSA_MERCHANT_LOGIN,
+          MerchantLogin: merchantLogin,
           OutSum: outSum,
           InvId: Number(invId),
           Description: description.slice(0, 100),
@@ -260,7 +174,7 @@ serve(async (req) => {
           Encoding: "utf-8",
           Receipt: receiptForSignature,
           SignatureValue: signature,
-          IsTest: ROBOKASSA_TEST_MODE ? 1 : 0,
+          IsTest: 0,
           Settings: JSON.stringify({ PaymentMethods: ["BankCard"], Mode: "modal" }),
         } }),
       });
@@ -274,12 +188,12 @@ serve(async (req) => {
       qr_options: {
         paymentMethod: "SBP",
         email: user.email || "",
-        merchantLogin: ROBOKASSA_MERCHANT_LOGIN,
+        merchantLogin,
         outSum: amount,
         invId: Number(invId),
         receipt,
         signature,
-        isTest: ROBOKASSA_TEST_MODE ? 1 : 0,
+        isTest: 0,
       },
     });
   } catch (error: unknown) {

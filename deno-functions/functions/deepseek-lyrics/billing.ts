@@ -1,3 +1,4 @@
+import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { MODE_SERVICE_MAP } from "./types.ts";
 import type { Mode } from "./types.ts";
 
@@ -9,7 +10,7 @@ export type BillingResult = {
 };
 
 export async function checkAndDeductBalance(
-  supabase: { from: (t: string) => unknown },
+  supabase: SupabaseClient,
   userId: string,
   mode: Mode,
   skipBilling: boolean

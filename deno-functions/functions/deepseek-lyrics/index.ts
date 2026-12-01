@@ -1,84 +1,22 @@
-import { loggedTimewebFetch } from "../_shared/timeweb-audit.ts";
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { corsHeaders, DEEPSEEK_AGENT_ID } from "./types.ts";
 import type { RequestBody } from "./types.ts";
 import { checkAndDeductBalance } from "./billing.ts";
 import { buildPrompts } from "./prompts.ts";
-
-const modelName = "qwen3.5-flash";
-
-function buildFallbackStylePrompt(lyrics?: string, style?: string): string {
-  const normalizedStyle = style?.trim();
-  if (normalizedStyle) {
-    return normalizedStyle;
-  }
-
-  const source = (lyrics || "").replace(/\s+/g, " ").trim();
-  if (!source) {
-    return "pop, emotional, clean mix, expressive vocal, modern arrangement";
-  }
-
-  const shortSource = source.slice(0, 180);
-  return `pop, melodic, emotional, expressive vocal, based on lyrics: ${shortSource}`;
-}
-
-function buildFallbackMarkup(lyrics?: string): string {
-  const text = (lyrics || "").trim();
-  if (!text) {
-    return "";
-  }
-
-  const lines = text
-    .split(/\r?\n/)
-    .map((line) => line.trimEnd());
-
-  return lines.join("\n");
-}
-
-function buildFallbackB9Payload(mode: string, body: RequestBody) {
-  if (mode === "analyze_prompt") {
-    return {
-      score: 60,
-      summary: "AI-анализ временно недоступен, показан базовый разбор.",
-      strengths: body.style ? ["Стиль уже задан"] : [],
-      issues: body.style ? [] : ["Не заполнен style/prompt"],
-      suggestions: body.style ? [] : ["Добавьте жанр, настроение, вокал и инструменты"],
-      fix: body.style || "",
-    };
-  }
-
-  if (mode === "analyze_style") {
-    return {
-      score: 60,
-      summary: "AI-анализ стиля временно недоступен, показан базовый разбор.",
-      strengths: body.style ? ["Строка стиля заполнена"] : [],
-      issues: body.style ? [] : ["Стиль пока пустой"],
-      suggestions: body.style ? [] : ["Добавьте жанр, темп, настроение и тип вокала"],
-      fix: body.style || "",
-    };
-  }
-
-  if (mode === "suggest_tags" || mode === "auto_tag_all") {
-    return { suggestions: [] };
-  }
-
-  if (mode === "build_style") {
-    return {
-      style: buildFallbackStylePrompt(body.lyrics, body.style),
-      suggestions: [],
-    };
-  }
-
-  return {};
-}
+import { generateLyrics } from "./generate.ts";
+import { improveLyrics } from "./improve.ts";
+import { fixPronunciation } from "./pronunciation.ts";
+import { createLyricsModel, readModelText } from "./model.ts";
+import { buildFallbackB9Payload, buildFallbackMarkup, buildFallbackStylePrompt } from "./fallbacks.ts";
 
 serve(async (req) => {
   if (req.method === "OPTIONS") {
     return new Response(null, { headers: corsHeaders });
   }
 
-  let supabase: ReturnType<typeof createClient> | null = null;
+  let supabase: SupabaseClient | null = null;
   let currentUserId: string | null = null;
   let persistenceFailed = false;
   let currentBody: RequestBody | null = null;
@@ -159,189 +97,26 @@ serve(async (req) => {
 
     const { previousBalance } = billingResult;
     previousBalanceForRefund = previousBalance;
-    const apiUrl = `https://agent.timeweb.cloud/api/v1/cloud-ai/agents/${DEEPSEEK_AGENT_ID}/v1/chat/completions`;
+    const callModel = createLyricsModel(TIMEWEB_TOKEN);
 
-    if (mode === "improve") {
-      const pass1 = buildPrompts(mode, body, { pass: 1 });
-      console.log("IMPROVE PASS 1 (structure): calling API...");
-      const imp1Response = await loggedTimewebFetch({ source: "deepseek-lyrics", action: "generate_lyrics", reason: "Пользователь запросил генерацию текста песни" }, apiUrl, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "Authorization": `Bearer ${TIMEWEB_TOKEN}` },
-        body: JSON.stringify({
-          model: modelName,
-          messages: [{ role: "system", content: pass1.systemPrompt }, { role: "user", content: pass1.userPrompt }],
-          temperature: 0.6,
-        }),
-      });
+    const chargedClient = supabase;
+    const restoreBalance = () => chargedClient.from("profiles").update({ balance: previousBalance }).eq("user_id", user_id);
+    const saveLyrics = (prompt: string, text: string) => chargedClient.from("generated_lyrics").insert({
+      user_id, prompt, lyrics: text, title: null,
+    });
+    const scenario = { body, callModel, restoreBalance, saveLyrics };
 
-      if (!imp1Response.ok) {
-        await supabase.from("profiles").update({ balance: previousBalance }).eq("user_id", user_id);
-        console.error("Improve Pass 1 error:", imp1Response.status);
-        throw new Error("Ошибка API (улучшение, проход 1)");
-      }
-
-      const imp1Result = await imp1Response.json();
-      const imp1Text = imp1Result.choices?.[0]?.message?.content;
-      if (!imp1Text) {
-        await supabase.from("profiles").update({ balance: previousBalance }).eq("user_id", user_id);
-        throw new Error("Не удалось улучшить текст (проход 1)");
-      }
-      console.log("IMPROVE PASS 1 done, length:", imp1Text.length);
-
-      const pass2 = buildPrompts(mode, body, { pass: 2, intermediateText: imp1Text });
-      console.log("IMPROVE PASS 2 (imagery): calling API...");
-      const imp2Response = await loggedTimewebFetch({ source: "deepseek-lyrics", action: "generate_lyrics", reason: "Пользователь запросил генерацию текста песни" }, apiUrl, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "Authorization": `Bearer ${TIMEWEB_TOKEN}` },
-        body: JSON.stringify({
-          model: modelName,
-          messages: [{ role: "system", content: pass2.systemPrompt }, { role: "user", content: pass2.userPrompt }],
-          temperature: 0.8,
-        }),
-      });
-
-      let improvedText: string;
-      if (!imp2Response.ok) {
-        console.error("Improve Pass 2 failed, using pass 1 result");
-        improvedText = imp1Text;
-      } else {
-        const imp2Result = await imp2Response.json();
-        improvedText = imp2Result.choices?.[0]?.message?.content || imp1Text;
-      }
-      console.log("IMPROVE PASS 2 done, length:", improvedText.length);
-
-      const { error: saveError } = await supabase.from("generated_lyrics").insert({
-        user_id, prompt: `[IMPROVE-2PASS] ${style || ""}`, lyrics: improvedText, title: null,
-      });
-
-      return new Response(
-        JSON.stringify({ success: true, lyrics: improvedText.trim(), mode, message: "Текст улучшен!" }),
-        { headers: { ...corsHeaders, "Content-Type": "application/json" } }
-      );
-    }
-
-    if (mode === "fix_pronunciation") {
-      const { systemPrompt, userPrompt } = buildPrompts(mode, body);
-      console.log("FIX_PRONUNCIATION: calling API...");
-      const pronResponse = await loggedTimewebFetch({ source: "deepseek-lyrics", action: "generate_lyrics", reason: "Пользователь запросил генерацию текста песни" }, apiUrl, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "Authorization": `Bearer ${TIMEWEB_TOKEN}` },
-        body: JSON.stringify({
-          model: modelName,
-          messages: [{ role: "system", content: systemPrompt }, { role: "user", content: userPrompt }],
-          temperature: 0.2,
-        }),
-      });
-
-      if (!pronResponse.ok) {
-        await supabase.from("profiles").update({ balance: previousBalance }).eq("user_id", user_id);
-        console.error("Fix pronunciation error:", pronResponse.status);
-        throw new Error("Ошибка API (исправление произношения)");
-      }
-
-      const pronResult = await pronResponse.json();
-      const fixedText = pronResult.choices?.[0]?.message?.content;
-      if (!fixedText) {
-        await supabase.from("profiles").update({ balance: previousBalance }).eq("user_id", user_id);
-        throw new Error("Не удалось исправить произношение");
-      }
-      console.log("FIX_PRONUNCIATION done, length:", fixedText.length);
-
-      return new Response(
-        JSON.stringify({ success: true, lyrics: fixedText.trim(), mode, message: "Произношение исправлено!" }),
-        { headers: { ...corsHeaders, "Content-Type": "application/json" } }
-      );
-    }
-
-    if (mode === "generate") {
-      const pass1 = buildPrompts(mode, body, { pass: 1 });
-      console.log("PASS 1 (structure): calling API...");
-      const pass1Response = await loggedTimewebFetch({ source: "deepseek-lyrics", action: "generate_lyrics", reason: "Пользователь запросил генерацию текста песни" }, apiUrl, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "Authorization": `Bearer ${TIMEWEB_TOKEN}` },
-        body: JSON.stringify({
-          model: modelName,
-          messages: [{ role: "system", content: pass1.systemPrompt }, { role: "user", content: pass1.userPrompt }],
-          temperature: 0.6,
-        }),
-      });
-
-      if (!pass1Response.ok) {
-        const errorText = await pass1Response.text();
-        console.error("Pass 1 API error:", pass1Response.status, errorText);
-        const fallbackText = (lyrics || theme || "").trim();
-        if (fallbackText) {
-          await supabase.from("generated_lyrics").insert({
-            user_id, prompt: `[GENERATE-FALLBACK] ${theme || style || ""}`, lyrics: fallbackText, title: null,
-          });
-          return new Response(
-            JSON.stringify({ success: true, lyrics: fallbackText, mode, message: "Текст подготовлен в упрощённом режиме" }),
-            { headers: { ...corsHeaders, "Content-Type": "application/json" } }
-          );
-        }
-        await supabase.from("profiles").update({ balance: previousBalance }).eq("user_id", user_id);
-        throw new Error("Ошибка API (проход 1)");
-      }
-
-      const pass1Result = await pass1Response.json();
-      const pass1Text = pass1Result.choices?.[0]?.message?.content;
-      if (!pass1Text) {
-        await supabase.from("profiles").update({ balance: previousBalance }).eq("user_id", user_id);
-        throw new Error("Не удалось сгенерировать структуру текста");
-      }
-      console.log("PASS 1 done, length:", pass1Text.length);
-
-      const pass2 = buildPrompts(mode, body, { pass: 2, intermediateText: pass1Text });
-      console.log("PASS 2 (imagery): calling API...");
-      const pass2Response = await loggedTimewebFetch({ source: "deepseek-lyrics", action: "generate_lyrics", reason: "Пользователь запросил генерацию текста песни" }, apiUrl, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "Authorization": `Bearer ${TIMEWEB_TOKEN}` },
-        body: JSON.stringify({
-          model: modelName,
-          messages: [{ role: "system", content: pass2.systemPrompt }, { role: "user", content: pass2.userPrompt }],
-          temperature: 0.8,
-        }),
-      });
-
-      let finalText: string;
-      if (!pass2Response.ok) {
-        console.error("Pass 2 failed, returning pass 1 result");
-        finalText = pass1Text;
-        await supabase.from("generated_lyrics").insert({
-          user_id, prompt: `[GENERATE-2PASS-FALLBACK] ${theme || style || ""}`, lyrics: finalText, title: null,
-        });
-        return new Response(
-          JSON.stringify({ success: true, lyrics: finalText, mode, message: "Текст создан!" }),
-          { headers: { ...corsHeaders, "Content-Type": "application/json" } }
-        );
-      }
-
-      const pass2Result = await pass2Response.json();
-      finalText = pass2Result.choices?.[0]?.message?.content || pass1Text;
-      console.log("PASS 2 done, length:", finalText.length);
-
-      await supabase.from("generated_lyrics").insert({
-        user_id, prompt: `[GENERATE-2PASS] ${theme || style || ""}`, lyrics: finalText, title: null,
-      });
-
-      return new Response(
-        JSON.stringify({ success: true, lyrics: finalText.trim(), mode, message: "Текст создан!" }),
-        { headers: { ...corsHeaders, "Content-Type": "application/json" } }
-      );
+    // Await the operation here so failures pass through the existing refund path.
+    switch (mode) {
+      case "generate": return await generateLyrics(scenario);
+      case "improve": return await improveLyrics(scenario);
+      case "fix_pronunciation": return await fixPronunciation(scenario);
     }
 
     const { systemPrompt, userPrompt } = buildPrompts(mode, body);
     console.log(`Calling DeepSeek agent: ${DEEPSEEK_AGENT_ID}`);
 
-    const response = await loggedTimewebFetch({ source: "deepseek-lyrics", action: "generate_lyrics", reason: "Пользователь запросил генерацию текста песни" }, apiUrl, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "Authorization": `Bearer ${TIMEWEB_TOKEN}` },
-      body: JSON.stringify({
-        model: modelName,
-        messages: [{ role: "system", content: systemPrompt }, { role: "user", content: userPrompt }],
-        temperature: 0.8,
-      }),
-    });
+    const response = await callModel({ systemPrompt, userPrompt }, 0.8);
 
     console.log("Timeweb response status:", response.status);
 
@@ -385,10 +160,8 @@ serve(async (req) => {
       throw new Error("Ошибка API Timeweb");
     }
 
-    const result = await response.json();
+    const generatedContent = await readModelText(response);
     console.log("Timeweb response received");
-
-    const generatedContent = result.choices?.[0]?.message?.content;
 
     if (!generatedContent) {
       await supabase.from("profiles").update({ balance: previousBalance }).eq("user_id", user_id);
@@ -397,11 +170,11 @@ serve(async (req) => {
 
     const isB9Mode = ["suggest_tags", "build_style", "analyze_style", "analyze_prompt", "auto_tag_all"].includes(mode);
     if (mode !== "create_prompt" && !isB9Mode) {
-      await supabase.from("generated_lyrics").insert({
-        user_id, prompt: mode === "improve" ? `[IMPROVE] ${style || ""}` : `[GENERATE] ${theme || style || ""}`,
-        lyrics: generatedContent, title: null,
-      });
-      if (saveError) { persistenceFailed = true; throw new Error("Не удалось сохранить текст. Повторите позже."); }
+      const { error: saveError } = await saveLyrics(`[GENERATE] ${theme || style || ""}`, generatedContent);
+      if (saveError) {
+        persistenceFailed = true;
+        throw new Error("Не удалось сохранить текст. Повторите позже.");
+      }
     }
 
     if (mode === "create_prompt") {
@@ -472,7 +245,7 @@ serve(async (req) => {
     }
 
     return new Response(
-      JSON.stringify({ success: true, lyrics: generatedContent.trim(), mode, message: mode === "improve" ? "Текст улучшен!" : "Текст сгенерирован!" }),
+      JSON.stringify({ success: true, lyrics: generatedContent.trim(), mode, message: "Текст сгенерирован!" }),
       { headers: { ...corsHeaders, "Content-Type": "application/json" } }
     );
   } catch (error: unknown) {

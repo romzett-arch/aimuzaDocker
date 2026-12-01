@@ -6,7 +6,7 @@ import { getMarketplaceReadScope } from '../security/marketplace-rest-policy.js'
 import { getEventsReadScope } from '../security/events-rest-policy.js';
 import { assertEconomyReadAccess, getEconomyReadScope } from '../security/economy-rest-policy.js';
 import { assertSupportQaReadAccess, getSupportQaReadScope } from '../security/support-qa-rest-policy.js';
-import { getMusicReadScope } from '../security/music-rest-policy.js';
+import { getMusicReadScope } from '../security/music-rest-read-policy.js';
 import { getGalleryReadScope } from '../security/gallery-rest-policy.js';
 import { assertAdsReadAccess } from '../security/ads-rest-policy.js';
 import { getRadioReadScope } from '../security/radio-rest-policy.js';

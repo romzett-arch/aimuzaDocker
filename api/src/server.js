@@ -48,7 +48,7 @@ import maxAdminRouter from './routes/max-admin.js';
 import { startLegalWorker } from './services/legal/worker.js';
 import { authMiddleware, requireServiceRole } from './middleware/auth.js';
 import { startMediaLifecycle, runMediaLifecycle } from './services/mediaLifecycle.js';
-import { markTrackDeleteError } from './security/music-rest-policy.js';
+import { markTrackDeleteError } from './security/music-rest-write-policy.js';
 import { maintenanceGuard } from './middleware/maintenance.js';
 import { isStorageObjectUpload } from './security/storage-rate-limit.js';
 import { blockedUserGuard } from './middleware/blocked-user.js';
