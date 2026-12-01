@@ -1,6 +1,6 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
-import { buildHostedCheckoutUrl } from "./hosted-checkout.ts";
+import { buildDirectSbpCheckoutUrl, buildHostedCheckoutUrl } from "./hosted-checkout.ts";
 import { signCheckout } from "./checkout-signature.ts";
 import { createTopupPayment } from "../_shared/promo-topup.ts";
 import { getRobokassaCredentials, getRobokassaMode } from "../_shared/robokassa-mode.ts";
@@ -97,6 +97,9 @@ serve(async (req) => {
     if (paymentMethod !== "bank_card" && paymentMethod !== "sbp" && paymentMethod !== "all") {
       return json(cors, 400, { error: "Неподдерживаемый способ оплаты" });
     }
+    if (paymentMethod === "sbp" && !user.email) {
+      return json(cors, 400, { error: "Для оплаты через СБП добавьте email в аккаунте" });
+    }
 
     if (!Number.isFinite(amount) || !Number.isInteger(amount)) {
       return json(cors, 400, { error: "Сумма должна быть целым числом" });
@@ -142,8 +145,9 @@ serve(async (req) => {
     });
     const outSum = String(amount);
     const { signature, encodedReceipt } = signCheckout({
-      merchantLogin, outSum, invId, receipt, password1, paymentMethod,
+      merchantLogin, outSum, invId, receipt, password1,
     });
+    const checkout = { merchantLogin, outSum, invId, description, encodedReceipt, signature, email: user.email || undefined };
 
     if (paymentMethod === "all" || paymentMethod === "bank_card") {
       const bankCard = paymentMethod === "bank_card";
@@ -153,14 +157,8 @@ serve(async (req) => {
         bonus: payment.offer,
         payment_method: paymentMethod,
         payment_url: buildHostedCheckoutUrl({
-          merchantLogin,
-          outSum,
-          invId,
-          description,
-          encodedReceipt,
-          signature,
+          ...checkout,
           isTest: false,
-          email: user.email || undefined,
           preferredMethod: bankCard ? "BankCard" : undefined,
         }),
         ...(bankCard && { iframe_options: {
@@ -183,16 +181,7 @@ serve(async (req) => {
       payment_id: payment.paymentId,
       bonus: payment.offer,
       payment_method: "sbp",
-      qr_options: {
-        paymentMethod: "SBP",
-        email: user.email || "",
-        merchantLogin,
-        outSum: amount,
-        invId: Number(invId),
-        receipt,
-        signature,
-        isTest: 0,
-      },
+      payment_url: buildDirectSbpCheckoutUrl({ ...checkout, email: user.email! }),
     });
   } catch (error: unknown) {
     console.error("Robokassa create error:", error);

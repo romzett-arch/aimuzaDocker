@@ -6,13 +6,10 @@ export function signCheckout(input: {
   invId: string;
   receipt: string;
   password1: string;
-  paymentMethod: "bank_card" | "sbp" | "all";
 }) {
-  const { merchantLogin, outSum, invId, receipt, password1, paymentMethod } = input;
+  const { merchantLogin, outSum, invId, receipt, password1 } = input;
   const encodedReceipt = encodeURIComponent(receipt);
-  // The SBP widget sends raw JSON. Hosted checkout signs the URL-encoded receipt.
-  const receiptForSignature = paymentMethod === "sbp" ? receipt : encodedReceipt;
-  const signature = robokassaMd5(`${merchantLogin}:${outSum}:${invId}:${receiptForSignature}:${password1}`);
+  const signature = robokassaMd5(`${merchantLogin}:${outSum}:${invId}:${encodedReceipt}:${password1}`);
 
   return { signature, encodedReceipt };
 }
