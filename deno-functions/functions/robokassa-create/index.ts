@@ -1,8 +1,9 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { buildHostedCheckoutUrl } from "./hosted-checkout.ts";
+import { signCheckout } from "./checkout-signature.ts";
 import { createTopupPayment } from "../_shared/promo-topup.ts";
-import { getRobokassaCredentials, getRobokassaMode, robokassaMd5 } from "../_shared/robokassa-mode.ts";
+import { getRobokassaCredentials, getRobokassaMode } from "../_shared/robokassa-mode.ts";
 import { handleRobokassaAdminAction } from "./admin-mode.ts";
 
 const ALLOWED_ORIGINS = [
@@ -140,12 +141,9 @@ serve(async (req) => {
       ],
     });
     const outSum = String(amount);
-    const receiptForSignature = encodeURIComponent(receipt);
-
-    // --- Подпись для Robokassa iFrame и Robokassa.pay.startOp с Receipt ---
-    const signatureString =
-      `${merchantLogin}:${outSum}:${invId}:${receiptForSignature}:${password1}`;
-    const signature = robokassaMd5(signatureString);
+    const { signature, encodedReceipt } = signCheckout({
+      merchantLogin, outSum, invId, receipt, password1, paymentMethod,
+    });
 
     if (paymentMethod === "all" || paymentMethod === "bank_card") {
       const bankCard = paymentMethod === "bank_card";
@@ -159,7 +157,7 @@ serve(async (req) => {
           outSum,
           invId,
           description,
-          encodedReceipt: receiptForSignature,
+          encodedReceipt,
           signature,
           isTest: false,
           email: user.email || undefined,
@@ -172,7 +170,7 @@ serve(async (req) => {
           Description: description.slice(0, 100),
           Culture: "ru",
           Encoding: "utf-8",
-          Receipt: receiptForSignature,
+          Receipt: encodedReceipt,
           SignatureValue: signature,
           IsTest: 0,
           Settings: JSON.stringify({ PaymentMethods: ["BankCard"], Mode: "modal" }),
