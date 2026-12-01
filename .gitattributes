@@ -1,0 +1,3 @@
+/db-baseline/**/snapshot/*.sql -text diff
+/db-baseline/**/*.sh text eol=lf
+/db-baseline/**/SHA256SUMS text eol=lf

@@ -19,6 +19,9 @@ export interface SunoCallbackPayload {
 }
 
 export interface SunoTrackData {
+  lyrics?: string;
+  text?: string;
+  prompt?: string;
   id?: string;
   audio_url?: string;
   audioUrl?: string;

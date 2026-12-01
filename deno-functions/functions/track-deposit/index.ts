@@ -1,7 +1,8 @@
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { corsHeaders } from "./types.ts";
-import { generateHash, getAudioHash } from "./utils.ts";
+import { downloadTrackAudio } from "./download-audio.ts";
+import { generateHash, generateHashFromBytes } from "./utils.ts";
 import { beginTrackDeposit, failTrackDepositAndRefund } from "./billing.ts";
 import { getEffectiveAuthorData, validateTrack } from "./validation.ts";
 import { processDeposit } from "./deposit-processor.ts";
@@ -60,7 +61,8 @@ serve(async (req) => {
     const effectiveAuthorData = getEffectiveAuthorData(authorData, track, username);
 
     console.log("Generating audio hash...");
-    const fileHash = await getAudioHash(track.audio_url);
+    const audioBytes = await downloadTrackAudio(track.audio_url);
+    const fileHash = await generateHashFromBytes(audioBytes);
 
     const metadataHash = await generateHash(JSON.stringify({
       title: track.title,

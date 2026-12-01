@@ -110,7 +110,7 @@ Deno.serve(async (req) => {
       case 'list_tables': {
         // Get list of public tables
         const { data: tables, error } = await adminClient
-          .from('information_schema.tables' as any)
+          .from('information_schema.tables')
           .select('table_name')
           .eq('table_schema', 'public')
           .eq('table_type', 'BASE TABLE');
@@ -136,7 +136,7 @@ Deno.serve(async (req) => {
         }
 
         return new Response(
-          JSON.stringify({ tables: tables?.map((t: any) => t.table_name) || [] }),
+          JSON.stringify({ tables: tables?.map((t) => t.table_name) || [] }),
           { headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
         );
       }

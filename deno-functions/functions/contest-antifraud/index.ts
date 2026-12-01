@@ -40,7 +40,7 @@ serve(async (req: Request) => {
       );
     }
 
-    const { data: adminCheck } = await supabase.rpc("is_admin" as any, { _user_id: user.id });
+    const { data: adminCheck } = await supabase.rpc("is_admin", { _user_id: user.id });
     if (!adminCheck) {
       return new Response(
         JSON.stringify({ error: "Admin only" }),

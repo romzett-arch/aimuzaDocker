@@ -1,4 +1,33 @@
-export function getResponseTaskId(payload: Record<string, any>): string | null {
+export interface VideoProviderItem {
+  id?: string;
+  video_url?: string;
+  mp4_url?: string;
+}
+export interface VideoProviderData {
+  taskId?: string;
+  task_id?: string;
+  musicId?: string;
+  music_id?: string;
+  videoUrl?: string;
+  video_url?: string;
+  callbackType?: string;
+  successFlag?: string;
+  errorMessage?: string;
+  errorCode?: string;
+  response?: { videoUrl?: string; video_url?: string };
+  data?: VideoProviderItem[];
+}
+export interface VideoProviderPayload {
+  code?: number;
+  msg?: string;
+  taskId?: string;
+  task_id?: string;
+  musicId?: string;
+  music_id?: string;
+  data?: VideoProviderData;
+}
+
+export function getResponseTaskId(payload: VideoProviderPayload): string | null {
   return payload?.data?.taskId
     ?? payload?.data?.task_id
     ?? payload?.taskId
@@ -6,7 +35,7 @@ export function getResponseTaskId(payload: Record<string, any>): string | null {
     ?? null;
 }
 
-function getReadyVideoUrl(payload: Record<string, any>): string | null {
+function getReadyVideoUrl(payload: VideoProviderPayload): string | null {
   return payload?.data?.response?.videoUrl
     ?? payload?.data?.response?.video_url
     ?? payload?.data?.videoUrl

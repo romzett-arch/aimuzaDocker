@@ -25,6 +25,11 @@ export interface TrackMetadata {
   profiles: { username: string | null }[] | null;
 }
 
+export type CertificateTrack = Pick<TrackMetadata,
+  "id" | "title" | "performer_name" | "music_author" | "lyrics_author" |
+  "created_at" | "processing_completed_at" | "blockchain_hash"
+>;
+
 export const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',

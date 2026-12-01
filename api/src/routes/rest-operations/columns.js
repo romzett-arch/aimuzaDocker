@@ -44,6 +44,10 @@ function filterUpdateCols(cols, user, table) {
 function filterInsertCols(cols, user, table) {
   const filtered = filterProtectedCols(cols, user);
   if (!isForumTable(table) || isForumAdmin(user)) return filtered;
+  if (table === 'forum_warning_appeals') {
+    return filtered.filter(c => !FORUM_PROTECTED_INSERT_COLUMNS.has(c)
+      && c !== 'resolved_by' && c !== 'moderator_response');
+  }
   if (isForumStaff(user)) return filtered;
   return filtered.filter(c => !FORUM_PROTECTED_INSERT_COLUMNS.has(c));
 }

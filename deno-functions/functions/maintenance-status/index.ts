@@ -1,5 +1,5 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { createClient, type PostgrestError } from "https://esm.sh/@supabase/supabase-js@2";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -34,8 +34,8 @@ serve(async (req) => {
     );
 
     // Read settings keys with retry for transient connection resets
-    let data: any = null;
-    let lastError: any = null;
+    let data: { key: string; value: string; updated_at: string }[] | null = null;
+    let lastError: PostgrestError | null = null;
     for (let attempt = 0; attempt < 3; attempt++) {
       const res = await supabaseClient
         .from("settings")
@@ -48,7 +48,7 @@ serve(async (req) => {
     if (lastError) throw lastError;
 
     const map = new Map<string, { value: string; updated_at: string }>();
-    (data ?? []).forEach((row: any) => map.set(row.key, { value: row.value, updated_at: row.updated_at }));
+    (data ?? []).forEach((row) => map.set(row.key, { value: row.value, updated_at: row.updated_at }));
 
     const enabled = toBool(map.get("maintenance_mode")?.value);
     const eta = map.get("maintenance_eta")?.value ?? null;

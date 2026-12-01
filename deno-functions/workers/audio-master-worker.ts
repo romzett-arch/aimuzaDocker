@@ -134,8 +134,7 @@ export function startAudioMasterWorker() {
       }
 
       for (const job of (data || []) as AudioMasterJob[]) {
-        let task: Promise<void>;
-        task = processJob(supabase, job).finally(() => active.delete(task));
+        const task: Promise<void> = processJob(supabase, job).finally(() => active.delete(task));
         active.add(task);
       }
     } finally {

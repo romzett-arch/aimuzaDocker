@@ -253,21 +253,21 @@ serve(async (req: Request) => {
   }
 });
 
-function parseVpsResult(vpsResult: any): AnalysisResult {
+function parseVpsResult(vpsResult: import("../_shared/ffmpeg-results.ts").FFmpegAnalysis): AnalysisResult {
   const { format, streams, lufs, spectrum } = vpsResult;
-  const audioStream = streams?.find((s: any) => s.codec_type === "audio") || {};
+  const audioStream = streams?.find((s) => s.codec_type === "audio") || {};
 
   const highFreqCutoff = spectrum?.high_freq_cutoff || 20000;
   const upscaleDetected = highFreqCutoff < 16000;
 
   let qualityScore = 10;
   if (upscaleDetected) qualityScore -= 3;
-  if (audioStream.sample_rate < 44100) qualityScore -= 2;
-  if (audioStream.bits_per_sample < 16) qualityScore -= 2;
-  if (lufs?.integrated > -8) qualityScore -= 1;
+  if (Number(audioStream.sample_rate) < 44100) qualityScore -= 2;
+  if (Number(audioStream.bits_per_sample) < 16) qualityScore -= 2;
+  if (Number(lufs?.integrated) > -8) qualityScore -= 1;
   qualityScore = Math.max(1, Math.min(10, qualityScore));
 
-  const sampleRate = parseInt(audioStream.sample_rate) || 44100;
+  const sampleRate = parseInt(String(audioStream.sample_rate)) || 44100;
   const bitDepth = audioStream.bits_per_sample || (audioStream.codec_name === "flac" ? 24 : 16);
   const originalLufs = lufs?.integrated || -16;
 
@@ -294,7 +294,7 @@ function parseVpsResult(vpsResult: any): AnalysisResult {
     sample_rate: sampleRate,
     bit_depth: bitDepth,
     channels: audioStream.channels || 2,
-    duration: parseFloat(format?.duration) || 0,
+    duration: parseFloat(String(format?.duration)) || 0,
     format: format?.format_name || "unknown",
     master_quality: bitDepth >= 24 && ["wav", "flac", "aiff"].includes(format?.format_name || ""),
     recommendations,

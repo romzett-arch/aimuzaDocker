@@ -17,6 +17,22 @@ test('missing row security is a refusal, including existing allowlisted tables',
  await assert.rejects(()=>assertCoreRestAccess('tracks',user,'read',{query:async()=>({rows:[{relrowsecurity:false}]})}));
  await assert.doesNotReject(()=>assertCoreRestAccess('tracks',null,'read',rls));
 });
+test('allows public reads from the forum author view and retains the general RLS check', async () => {
+ const name = 'forum_author_profiles';
+ const view = {query: async () => ({rows: [{relkind: 'v', relrowsecurity: false}]})};
+ await assert.doesNotReject(() => assertCoreRestAccess(name, user, 'read', view));
+ await assert.doesNotReject(() => assertCoreRestAccess(name, null, 'read', view));
+ await assert.rejects(() => assertCoreRestAccess('tracks', user, 'read', view), {status: 403});
+ await assert.rejects(() => assertCoreRestAccess(name, user, 'read', {
+  query: async () => ({rows: [{relkind: 'r', relrowsecurity: false}]})
+ }), {status: 403});
+ for (const operation of ['insert', 'update', 'delete']) {
+  await assert.rejects(() => assertCoreRestAccess(name, user, operation, view), {status: 403});
+ }
+ assert.equal(coreReadColumns(name, user, {}, '*'), '"user_id","username","avatar_url"');
+ assert.throws(() => coreReadColumns(name, user, {}, '"username","balance"'), {status: 403});
+ assert.throws(() => coreReadColumns(name, user, {email: 'eq.fixture@example.invalid'}, '*'), {status: 403});
+});
 test('public profile queries and embeds cannot select finance or authentication fields',()=>{
  assert(!coreReadColumns('profiles',null,{},'*').includes('balance'));
  assert.throws(()=>coreReadColumns('profiles',null,{},'"email"'));

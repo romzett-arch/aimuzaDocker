@@ -82,7 +82,7 @@ serve(async (req: Request) => {
       .eq("key", "mix_quality")
       .maybeSingle();
 
-    const config = setting?.value as { enabled?: boolean; price_rub?: number } | null;
+    const config = setting?.value as { enabled?: boolean; price_rub?: number; api_key?: string } | null;
     if (!config?.enabled) {
       return new Response(
         JSON.stringify({ error: "mix_quality not enabled" }),
@@ -91,7 +91,7 @@ serve(async (req: Request) => {
     }
 
     const price = config.price_rub ?? 10;
-    const ROEX_API_KEY = Deno.env.get("ROEX_API_KEY") || (config as any)?.api_key;
+    const ROEX_API_KEY = Deno.env.get("ROEX_API_KEY") || config?.api_key;
     if (!ROEX_API_KEY) {
       return new Response(
         JSON.stringify({ error: "ROEX_API_KEY not configured" }),

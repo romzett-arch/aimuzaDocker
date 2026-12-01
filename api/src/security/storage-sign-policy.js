@@ -1,4 +1,4 @@
-import { assertOwnedMediaPath } from './storage-path-policy.js';
+import { assertOwnedMediaPath, getMediaPathSegments } from './storage-path-policy.js';
 
 // Пакеты релизов: имена различаются между поколениями генератора
 // (release-package-audio-v3.zip, release-package.zip, <asset-uuid>/package-<ts>.zip),
@@ -12,6 +12,7 @@ export async function assertMediaSigningAccess(user, bucket, filePath, client) {
   if (bucket !== 'tracks' || !RELEASE_PACKAGE_ZIP.test(filePath)) {
     return assertOwnedMediaPath(user, bucket, filePath);
   }
+  getMediaPathSegments(filePath);
   const isAdmin = ['admin', 'super_admin', 'superadmin'].includes(user?.app_role);
   const result = await client.query(
     `SELECT 1 FROM public.silk_release_assets asset

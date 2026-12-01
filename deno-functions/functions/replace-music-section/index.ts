@@ -1,5 +1,5 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { createClient, type SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -65,7 +65,7 @@ serve(async (req) => {
   let userId: string | null = null;
   let generationLogId: string | null = null;
   let debitedAmount = 0;
-  let adminClient: ReturnType<typeof createClient<any>> | null = null;
+  let adminClient: SupabaseClient | null = null;
 
   try {
     const authHeader = req.headers.get("Authorization");
@@ -73,7 +73,7 @@ serve(async (req) => {
 
     const supabaseUrl = Deno.env.get("SUPABASE_URL") || "";
     const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
-    adminClient = createClient<any>(supabaseUrl, serviceRoleKey);
+    adminClient = createClient(supabaseUrl, serviceRoleKey);
     const { data: { user }, error: authError } = await adminClient.auth.getUser(authHeader.slice(7));
     if (authError || !user) throw new RequestError("Неверный токен авторизации", 401);
     userId = user.id;

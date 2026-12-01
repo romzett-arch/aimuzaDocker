@@ -226,7 +226,7 @@ serve(async (req) => {
   } catch (error) {
     console.error("[Persona] Error in create-persona:", error);
     return new Response(
-      JSON.stringify({ error: error.message || "Произошла непредвиденная ошибка" }),
+      JSON.stringify({ error: error instanceof Error && error.message ? error.message : "Произошла непредвиденная ошибка" }),
       { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } }
     );
   }

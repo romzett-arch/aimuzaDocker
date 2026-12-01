@@ -187,7 +187,7 @@ serve(async (req) => {
       const providerFileName = createSafeProviderFileName(file.name, file.type);
       const BASE_URL = Deno.env.get("BASE_URL") || "https://aimuza.ru";
       const isLocalhost = BASE_URL.includes("localhost") || BASE_URL.includes("127.0.0.1");
-      let uploadData: any;
+      let uploadData: { code?: number; msg?: string; data?: { downloadUrl?: string; url?: string } | string };
 
       if (isLocalhost) {
         const arrayBuffer = await file.arrayBuffer();
@@ -268,7 +268,7 @@ serve(async (req) => {
         );
       }
 
-      const uploadUrl = uploadData.data?.downloadUrl || uploadData.data?.url || uploadData.data;
+      const uploadUrl = typeof uploadData.data === "string" ? uploadData.data : uploadData.data?.downloadUrl || uploadData.data?.url;
       
       if (!uploadUrl) {
         console.error("No upload URL in response:", uploadData);
@@ -343,7 +343,7 @@ serve(async (req) => {
       );
     }
 
-    const uploadUrl = uploadData.data?.downloadUrl || uploadData.data?.url || uploadData.data;
+    const uploadUrl = typeof uploadData.data === "string" ? uploadData.data : uploadData.data?.downloadUrl || uploadData.data?.url;
 
     return new Response(
       JSON.stringify({ 

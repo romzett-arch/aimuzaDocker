@@ -1,6 +1,6 @@
 import { safeMediaFetch } from "../_shared/safe-media-fetch.ts";
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { createClient, type SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { callbackAuthorized } from "../_shared/callback-auth.ts";
 
 const corsHeaders = {
@@ -8,7 +8,16 @@ const corsHeaders = {
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-supabase-client-platform, x-supabase-client-platform-version, x-supabase-client-runtime, x-supabase-client-runtime-version",
 };
 
-function getTaskId(payload: Record<string, any>): string | null {
+interface WavProviderResponse {
+  audio_wav_url?: string;
+  audioWavUrl?: string;
+}
+interface WavProviderPayload {
+  task_id?: string;
+  taskId?: string;
+  data?: WavProviderResponse & { task_id?: string; taskId?: string; response?: WavProviderResponse };
+}
+function getTaskId(payload: WavProviderPayload): string | null {
   return payload?.data?.task_id
     ?? payload?.data?.taskId
     ?? payload?.task_id
@@ -16,7 +25,7 @@ function getTaskId(payload: Record<string, any>): string | null {
     ?? null;
 }
 
-function getWavUrl(payload: Record<string, any>): string | null {
+function getWavUrl(payload: WavProviderPayload): string | null {
   return payload?.data?.audio_wav_url
     ?? payload?.data?.audioWavUrl
     ?? payload?.data?.response?.audio_wav_url
@@ -141,7 +150,7 @@ async function processWavViaFfmpeg(
 }
 
 async function copyWavToStorage(
-  supabase: ReturnType<typeof createClient>,
+  supabase: SupabaseClient,
   externalUrl: string,
   trackId: string,
 ): Promise<string | null> {

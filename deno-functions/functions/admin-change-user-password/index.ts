@@ -1,4 +1,4 @@
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { createClient, type SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -23,6 +23,28 @@ async function sha256(message: string): Promise<string> {
   const hashBuffer = await crypto.subtle.digest("SHA-256", msgBuffer);
   const hashArray = Array.from(new Uint8Array(hashBuffer));
   return hashArray.map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+function notifyPasswordChanged(adminClient: SupabaseClient, email: string): void {
+  const task = (async () => {
+    try {
+      const { error } = await adminClient.functions.invoke("send-admin-email", {
+        body: {
+          to: email,
+          subject: "Пароль AIMUZA изменён администратором",
+          html: "<p>Пароль вашего аккаунта AIMUZA был изменён администратором. Если вы не ожидали этого, немедленно обратитесь в поддержку.</p>",
+        },
+      });
+      if (error) console.error("Failed to send password change notification", error.message);
+    } catch (error) {
+      console.error("Failed to send password change notification", error);
+    }
+  })();
+
+  const runtime = (globalThis as typeof globalThis & {
+    EdgeRuntime?: { waitUntil?: (promise: Promise<unknown>) => void };
+  }).EdgeRuntime;
+  runtime?.waitUntil?.(task);
 }
 
 Deno.serve(async (req) => {
@@ -204,16 +226,7 @@ Deno.serve(async (req) => {
         console.error("Failed to invalidate recovery tokens", tokenDeleteError);
       }
 
-      const { error: notificationError } = await adminClient.functions.invoke("send-admin-email", {
-        body: {
-          to: targetUser.user.email,
-          subject: "Пароль AIMUZA изменён администратором",
-          html: "<p>Пароль вашего аккаунта AIMUZA был изменён администратором. Если вы не ожидали этого, немедленно обратитесь в поддержку.</p>",
-        },
-      });
-      if (notificationError) {
-        console.error("Failed to send password change notification", notificationError);
-      }
+      notifyPasswordChanged(adminClient, targetUser.user.email);
     }
 
     return new Response(JSON.stringify({ success: true, target_user_id }), {

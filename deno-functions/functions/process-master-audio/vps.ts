@@ -1,10 +1,12 @@
-export async function callVps(
+import type { FFmpegAnalysis } from "../_shared/ffmpeg-results.ts";
+
+export async function callVps<T>(
   url: string,
   endpoint: string,
   payload: Record<string, unknown>,
   timeoutMs = 30000,
   headers?: Record<string, string>,
-): Promise<any | null> {
+): Promise<T | null> {
   try {
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
@@ -30,17 +32,17 @@ export async function callVps(
   }
 }
 
-export function parseAnalysis(raw: any) {
-  const audioStream = raw.streams?.find((s: any) => s.codec_type === 'audio') || {};
+export function parseAnalysis(raw: FFmpegAnalysis) {
+  const audioStream = raw.streams?.find((s) => s.codec_type === 'audio') || {};
   const highFreqCutoff = raw.spectrum?.high_freq_cutoff || 20000;
   const upscaleDetected = highFreqCutoff < 16000;
   const originalLufs = raw.lufs?.integrated ?? -16;
   const peakDb = raw.lufs?.true_peak ?? -1;
   const dynamicRange = raw.lufs?.range ?? 8;
-  const sampleRate = parseInt(audioStream.sample_rate) || 44100;
+  const sampleRate = parseInt(String(audioStream.sample_rate)) || 44100;
   const bitDepth = audioStream.bits_per_sample || 24;
   const channels = audioStream.channels || 2;
-  const duration = parseFloat(raw.format?.duration) || 0;
+  const duration = parseFloat(String(raw.format?.duration)) || 0;
   const format = raw.format?.format_name || 'unknown';
 
   let qualityScore = 10;

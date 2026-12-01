@@ -3,7 +3,7 @@ import { buildPrompts } from "./prompts.ts";
 import type { LyricsScenarioContext } from "./scenario-context.ts";
 import { corsHeaders } from "./types.ts";
 
-export async function generateLyrics({ body, callModel, restoreBalance, saveLyrics }: LyricsScenarioContext): Promise<Response> {
+export async function generateLyrics({ body, callModel, saveLyrics }: LyricsScenarioContext): Promise<Response> {
   const { mode, lyrics, theme, style } = body;
   const pass1 = buildPrompts(mode, body, { pass: 1 });
   console.log("PASS 1 (structure): calling API...");
@@ -20,13 +20,11 @@ export async function generateLyrics({ body, callModel, restoreBalance, saveLyri
         { headers: { ...corsHeaders, "Content-Type": "application/json" } }
       );
     }
-    await restoreBalance();
     throw new Error("Ошибка API (проход 1)");
   }
 
   const pass1Text = await readModelText(pass1Response);
   if (!pass1Text) {
-    await restoreBalance();
     throw new Error("Не удалось сгенерировать структуру текста");
   }
   console.log("PASS 1 done, length:", pass1Text.length);

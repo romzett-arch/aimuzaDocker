@@ -123,10 +123,10 @@ serve(async (req) => {
     let image = `${SITE_URL}/pwa-512x512.png`;
     let type = "website";
 
-    const matchTrack = path.match(/^\/track\/([^\/\?]+)/);
-    const matchProfile = path.match(/^\/profile\/([^\/\?]+)/);
-    const matchArtist = path.match(/^\/artist\/([^\/\?]+)/);
-    const matchForumTopic = path.match(/^\/forum\/t\/([^\/\?]+)/);
+    const matchTrack = path.match(/^\/track\/([^/?]+)/);
+    const matchProfile = path.match(/^\/profile\/([^/?]+)/);
+    const matchArtist = path.match(/^\/artist\/([^/?]+)/);
+    const matchForumTopic = path.match(/^\/forum\/t\/([^/?]+)/);
 
     const staticPageKey = STATIC_PAGE_KEYS[path.replace(/\/$/, "") || "/"];
 

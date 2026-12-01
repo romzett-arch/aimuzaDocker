@@ -179,8 +179,8 @@ ${FAQ_CONTEXT}`;
           .select("value")
           .eq("key", "super_admin_id")
           .maybeSingle();
-        const raw = settingsRow?.value as string | null;
-        botUserId = raw && raw.trim() ? raw : null;
+        const raw = settingsRow?.value;
+        botUserId = typeof raw === "string" && raw.trim() ? raw : undefined;
       }
 
       if (botUserId) {

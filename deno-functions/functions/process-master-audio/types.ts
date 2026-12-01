@@ -8,6 +8,9 @@ export const corsHeaders = {
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
 };
 
+export type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2";
+export type { FFmpegAnalysis, FFmpegOutput } from "../_shared/ffmpeg-results.ts";
+
 export const PROCESSING_STAGES = [
   { id: 'validating', name: 'Проверка формата WAV 24-bit' },
   { id: 'upscale_detection', name: 'Детектор апскейла (спектральный анализ)' },

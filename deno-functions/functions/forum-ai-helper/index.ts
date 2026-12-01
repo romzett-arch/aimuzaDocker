@@ -164,7 +164,7 @@ serve(async (req) => {
 
     if (mode === "auto_tags") {
       try {
-        let cleanJson = generatedContent.trim();
+        let cleanJson: string = generatedContent.trim();
         cleanJson = cleanJson.replace(/```json\s*/gi, "").replace(/```\s*/g, "").trim();
         const arrStart = cleanJson.indexOf("[");
         const arrEnd = cleanJson.lastIndexOf("]");
@@ -172,8 +172,11 @@ serve(async (req) => {
           cleanJson = cleanJson.substring(arrStart, arrEnd + 1);
         }
         cleanJson = cleanJson
-          .replace(/,\s*]/g, "]")
-          .replace(/[\x00-\x1F\x7F]/g, "");
+          .replace(/,\s*]/g, "]");
+        cleanJson = Array.from(cleanJson).filter((character) => {
+          const code = character.charCodeAt(0);
+          return code >= 32 && code !== 127;
+        }).join("");
 
         const tags: { slug: string; name_ru: string }[] = JSON.parse(cleanJson);
         console.log(`[forum-ai-helper] auto_tags parsed ${tags.length} tags:`, tags);

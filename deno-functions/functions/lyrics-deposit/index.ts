@@ -1,5 +1,5 @@
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { createClient, type SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2";
 import type { DepositRequest } from "./types.ts";
 import { canonicalizeLyrics, generateEvidenceSignature, generateHash } from "./utils.ts";
 import { upgradeOpenTimestamps } from "./services.ts";
@@ -11,7 +11,7 @@ const corsHeaders = {
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-supabase-client-platform, x-supabase-client-platform-version, x-supabase-client-runtime, x-supabase-client-runtime-version",
 };
 
-type ServiceClient = ReturnType<typeof createClient<any>>;
+type ServiceClient = SupabaseClient;
 interface PendingLyricsDeposit {
   id: string;
   lyrics_id: string;
@@ -67,7 +67,7 @@ async function refreshPendingLyricsDeposits(): Promise<void> {
     const supabaseServiceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
     if (!supabaseUrl || !supabaseServiceKey) return;
 
-    const supabase = createClient<any>(supabaseUrl, supabaseServiceKey);
+    const supabase = createClient(supabaseUrl, supabaseServiceKey);
     await recoverLyricsArtifacts(supabase);
     const { data: pendingDeposits, error } = await supabase
       .from("lyrics_deposits")
@@ -110,7 +110,7 @@ serve(async (req) => {
   try {
     const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
     const supabaseServiceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
-    const supabase = createClient<any>(supabaseUrl, supabaseServiceKey);
+    const supabase = createClient(supabaseUrl, supabaseServiceKey);
 
     const authHeader = req.headers.get("authorization");
     if (!authHeader) {

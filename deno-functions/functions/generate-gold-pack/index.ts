@@ -1,13 +1,12 @@
 import { safeMediaFetch } from "../_shared/safe-media-fetch.ts";
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { createClient, type SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { isServiceRequest } from "../_shared/callback-auth.ts";
 import JSZip from "npm:jszip@3.10.1";
 import { corsHeaders } from "./types.ts";
 import type { GoldPackRequest, TrackMetadata } from "./types.ts";
 import { generateSilkXml, generateCertificateHtml } from "./generators.ts";
-
-const TRACKS_BUCKET = "tracks";
+import { TRACKS_BUCKET, uploadBytes } from "./storage.ts";
 const DEFAULT_BASE_URL = "https://aimuza.ru";
 const DEFAULT_PLATFORMS = [
   "Spotify",
@@ -82,27 +81,8 @@ async function renderPdfWithGotenberg(htmlContent: string): Promise<Uint8Array> 
   return new Uint8Array(await response.arrayBuffer());
 }
 
-async function uploadBytes(
-  supabase: ReturnType<typeof createClient>,
-  fileName: string,
-  bytes: Uint8Array,
-  contentType: string,
-) {
-  const { error } = await supabase.storage
-    .from(TRACKS_BUCKET)
-    .upload(fileName, new Blob([bytes], { type: contentType }), {
-      upsert: true,
-      contentType,
-      cacheControl: "0",
-    });
-
-  if (error) {
-    throw new Error(`${fileName}: ${error.message}`);
-  }
-}
-
 async function ensureIsrcCode(
-  supabase: ReturnType<typeof createClient>,
+  supabase: SupabaseClient,
   trackId: string,
   currentIsrc: string | null | undefined,
 ): Promise<string> {

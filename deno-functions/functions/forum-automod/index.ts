@@ -1,5 +1,5 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
-import type { AutomodRequest, AutomodResult } from "./types.ts";
+import type { AutomodRequest, AutomodResult, AutomodSettings } from "./types.ts";
 import { corsHeaders } from "./types.ts";
 import { humanizeFlag, jsonResponse } from "./utils.ts";
 import {
@@ -61,8 +61,7 @@ Deno.serve(async (req: Request) => {
       .from("forum_automod_settings")
       .select("key, value");
 
-    const settingsMap: Record<string, any> = {};
-    (settings || []).forEach((s: any) => { settingsMap[s.key] = s.value; });
+    const settingsMap = Object.fromEntries((settings || []).map(({ key, value }) => [key, value])) as AutomodSettings;
 
     const { data: userStats } = await supabase
       .from("forum_user_stats")

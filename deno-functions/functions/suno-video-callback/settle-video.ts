@@ -50,7 +50,7 @@ type VideoCallbackResult = {
   callbackType?: string;
   code?: number;
   msg?: string;
-  data?: Record<string, any>;
+  data?: import("../_shared/music-video/provider.ts").VideoProviderData;
   videoUrl: string | null;
 };
 

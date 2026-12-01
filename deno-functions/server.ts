@@ -25,9 +25,7 @@ function registerCurrentHandler(handler: Handler): boolean {
   return true;
 }
 
-(Deno as typeof Deno & {
-  serve: (...args: unknown[]) => unknown;
-}).serve = ((...args: unknown[]) => {
+Deno.serve = ((...args: unknown[]) => {
   const maybeHandler = args.at(-1);
   if (typeof maybeHandler === "function" && registerCurrentHandler(maybeHandler as Handler)) {
     return {
@@ -39,7 +37,7 @@ function registerCurrentHandler(handler: Handler): boolean {
     };
   }
 
-  return originalDenoServe(...(args as Parameters<typeof Deno.serve>));
+  return Reflect.apply(originalDenoServe, undefined, args);
 }) as typeof Deno.serve;
 
 async function loadHandlers() {
@@ -50,6 +48,14 @@ async function loadHandlers() {
     (globalThis as Record<string, unknown>)[CURRENT_FUNCTION_KEY] = entry.name;
 
     try {
+      const entryPoint = `./functions/${entry.name}/index.ts`;
+      try {
+        await Deno.stat(entryPoint);
+      } catch (error) {
+        if (error instanceof Deno.errors.NotFound) continue;
+        throw error;
+      }
+
       const module = await import(`./functions/${entry.name}/index.ts`);
       const exportedHandler = module.default as Handler | undefined;
       const registeredHandler = handlers.get(entry.name);
@@ -94,11 +100,13 @@ serve(async (req) => {
   const functionName = resolveFunctionName(url.pathname);
 
   if (!functionName) {
+    const ok = failedHandlers.size === 0;
     return new Response(JSON.stringify({
-      ok: true,
+      ok,
       available: [...handlers.keys()].sort(),
       failed: [...failedHandlers.keys()].sort(),
     }), {
+      status: ok ? 200 : 503,
       headers: { "Content-Type": "application/json" },
     });
   }

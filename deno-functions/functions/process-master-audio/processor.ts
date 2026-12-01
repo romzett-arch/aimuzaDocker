@@ -1,15 +1,15 @@
-import { PROCESSING_STAGES } from "./types.ts";
+import { PROCESSING_STAGES, type SupabaseClient, type FFmpegAnalysis, type FFmpegOutput } from "./types.ts";
 import { callVps, parseAnalysis } from "./vps.ts";
 import { computeFileHash, submitToOpenTimestamps } from "./blockchain.ts";
 import { generateCertificateHtml } from "../generate-gold-pack/generators.ts";
 
 export async function runMasterProcessing(
-  supabase: any,
+  supabase: SupabaseClient,
   trackId: string,
   masterAudioUrl: string,
-  track: any,
+  track: Omit<Parameters<typeof generateCertificateHtml>[0], 'blockchain_hash' | 'processing_completed_at'> & { user_id: string },
   corsHeaders: Record<string, string>
-): Promise<{ completionDetails: any } | Response> {
+) {
   const VPS_URL = Deno.env.get("VPS_FFMPEG_URL") || "http://217.199.254.170:3001";
   const FFMPEG_API_URL = Deno.env.get("FFMPEG_API_URL");
   const FFMPEG_API_SECRET = Deno.env.get("FFMPEG_API_SECRET");
@@ -39,7 +39,7 @@ export async function runMasterProcessing(
   }).eq('id', trackId);
 
   await updateStage('validating');
-  const rawAnalysis = await callVps(VPS_URL, '/analyze', { audio_url: masterAudioUrl }, 30000);
+  const rawAnalysis = await callVps<FFmpegAnalysis>(VPS_URL, '/analyze', { audio_url: masterAudioUrl }, 30000);
 
   if (!rawAnalysis) {
     console.error('[process-master-audio] ✗ VPS analysis unavailable — aborting');
@@ -131,7 +131,7 @@ export async function runMasterProcessing(
 
   if (needsNorm) {
     console.log(`[process-master-audio] Full normalization: ${analysis.originalLufs} → -14 LUFS`);
-    const normResult = await callVps(VPS_URL, '/normalize', {
+    const normResult = await callVps<FFmpegOutput>(VPS_URL, '/normalize', {
       audio_url: masterAudioUrl,
       target_lufs: -14,
       target_true_peak: -1,
@@ -173,7 +173,7 @@ export async function runMasterProcessing(
 
   if (FFMPEG_API_URL && FFMPEG_API_SECRET) {
     console.log(`[process-master-audio] Metadata cleaning via FFMPEG_API_URL`);
-    const metaResult = await callVps(FFMPEG_API_URL, '/clean-metadata', {
+    const metaResult = await callVps<FFmpegOutput>(FFMPEG_API_URL, '/clean-metadata', {
       audio_url: processedUrl,
       metadata: {
         title: track.title,
@@ -202,7 +202,7 @@ export async function runMasterProcessing(
     }
   } else {
     console.log(`[process-master-audio] Metadata cleaning via VPS /normalize`);
-    const metaResult = await callVps(VPS_URL, '/normalize', {
+    const metaResult = await callVps<FFmpegOutput>(VPS_URL, '/normalize', {
       audio_url: processedUrl,
       target_lufs: -14,
       target_true_peak: -1,

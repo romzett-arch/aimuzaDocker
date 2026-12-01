@@ -206,7 +206,7 @@ export async function processTrackAddons(
         .eq("id", addon.id);
 
       let functionName: string | null = null;
-      let requestBody: Record<string, unknown> = {
+      const requestBody: Record<string, unknown> = {
         track_id: trackId,
         track_title: trackTitle,
         genre: genreName,

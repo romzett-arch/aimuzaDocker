@@ -3,21 +3,19 @@ import { buildPrompts } from "./prompts.ts";
 import type { LyricsScenarioContext } from "./scenario-context.ts";
 import { corsHeaders } from "./types.ts";
 
-export async function improveLyrics({ body, callModel, restoreBalance, saveLyrics }: LyricsScenarioContext): Promise<Response> {
+export async function improveLyrics({ body, callModel, saveLyrics }: LyricsScenarioContext): Promise<Response> {
   const { mode, style } = body;
   const pass1 = buildPrompts(mode, body, { pass: 1 });
   console.log("IMPROVE PASS 1 (structure): calling API...");
   const imp1Response = await callModel(pass1, 0.6);
 
   if (!imp1Response.ok) {
-    await restoreBalance();
     console.error("Improve Pass 1 error:", imp1Response.status);
     throw new Error("Ошибка API (улучшение, проход 1)");
   }
 
   const imp1Text = await readModelText(imp1Response);
   if (!imp1Text) {
-    await restoreBalance();
     throw new Error("Не удалось улучшить текст (проход 1)");
   }
   console.log("IMPROVE PASS 1 done, length:", imp1Text.length);

@@ -1,7 +1,7 @@
-import type { AutomodResult } from "./types.ts";
+import type { AutomodResult, AutomodSettings, SupabaseClient } from "./types.ts";
 import { callDeepSeek } from "./deepseek.ts";
 
-export async function checkRateLimit(supabase: any, userId: string): Promise<AutomodResult | null> {
+export async function checkRateLimit(supabase: SupabaseClient, userId: string): Promise<AutomodResult | null> {
   const { data: rateLimitResult } = await supabase.rpc("forum_check_rate_limit", {
     p_user_id: userId,
   });
@@ -18,7 +18,7 @@ export async function checkRateLimit(supabase: any, userId: string): Promise<Aut
 }
 
 export function checkStopwords(
-  settingsMap: Record<string, any>,
+  settingsMap: AutomodSettings,
   text: string,
   flags: string[],
   setHidden: (v: boolean) => void
@@ -33,7 +33,7 @@ export function checkStopwords(
     const lowerWord = word.toLowerCase();
     try {
       const escaped = lowerWord.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-      const regex = new RegExp(`(?:^|[\\s.,!?;:()\\[\\]{}\"'\\-–—/])${escaped}(?:$|[\\s.,!?;:()\\[\\]{}\"'\\-–—/])`, "i");
+      const regex = new RegExp(`(?:^|[\\s.,!?;:()\\[\\]{}"'\\-–—/])${escaped}(?:$|[\\s.,!?;:()\\[\\]{}"'\\-–—/])`, "i");
       if (regex.test(` ${lowerText} `)) {
         matched.push(word);
       }
@@ -52,7 +52,7 @@ export function checkStopwords(
 }
 
 export function checkLinks(
-  settingsMap: Record<string, any>,
+  settingsMap: AutomodSettings,
   text: string,
   flags: string[],
   setHidden: (v: boolean) => void
@@ -87,7 +87,7 @@ export function checkLinks(
 }
 
 export function checkRegex(
-  settingsMap: Record<string, any>,
+  settingsMap: AutomodSettings,
   text: string,
   flags: string[],
   setHidden: (v: boolean) => void
@@ -111,8 +111,8 @@ export function checkRegex(
 }
 
 export async function checkNewbie(
-  supabase: any,
-  settingsMap: Record<string, any>,
+  supabase: SupabaseClient,
+  settingsMap: AutomodSettings,
   userId: string,
   userTrustLevel: number,
   flags: string[],
@@ -129,7 +129,7 @@ export async function checkNewbie(
   }
 }
 
-export async function checkDuplicate(supabase: any, userId: string, text: string): Promise<AutomodResult | null> {
+export async function checkDuplicate(supabase: SupabaseClient, userId: string, text: string): Promise<AutomodResult | null> {
   const contentHash = text.substring(0, 200).trim().toLowerCase();
   if (contentHash.length <= 20) return null;
 
@@ -140,7 +140,7 @@ export async function checkDuplicate(supabase: any, userId: string, text: string
     .gte("created_at", new Date(Date.now() - 60 * 60 * 1000).toISOString())
     .limit(10);
 
-  const isDuplicate = (recentPosts || []).some((p: any) =>
+  const isDuplicate = (recentPosts || []).some((p) =>
     p.content.substring(0, 200).trim().toLowerCase() === contentHash
   );
 
@@ -156,8 +156,8 @@ export async function checkDuplicate(supabase: any, userId: string, text: string
 }
 
 export async function checkAdPolicy(
-  supabase: any,
-  settingsMap: Record<string, any>,
+  supabase: SupabaseClient,
+  settingsMap: AutomodSettings,
   userId: string,
   userTrustLevel: number,
   text: string,
@@ -233,7 +233,7 @@ export async function checkAdPolicy(
       .gte("created_at", new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString())
       .limit(50);
 
-    const promoCount = (todayPosts || []).filter((p: any) => {
+    const promoCount = (todayPosts || []).filter((p) => {
       const postUrls = p.content.match(urlRegex) || [];
       return postUrls.some((u: string) => {
         try {
@@ -284,7 +284,7 @@ export async function checkAdPolicy(
 }
 
 export async function checkAIToxicity(
-  settingsMap: Record<string, any>,
+  settingsMap: AutomodSettings,
   text: string,
   flags: string[],
   setHidden: (v: boolean) => void
@@ -326,7 +326,7 @@ export async function checkAIToxicity(
 }
 
 export async function checkAISpam(
-  settingsMap: Record<string, any>,
+  settingsMap: AutomodSettings,
   text: string,
   flags: string[],
   setHidden: (v: boolean) => void
@@ -360,7 +360,7 @@ export async function checkAISpam(
 }
 
 export async function checkAIQuality(
-  settingsMap: Record<string, any>,
+  settingsMap: AutomodSettings,
   text: string,
   flags: string[],
   setHidden: (v: boolean) => void

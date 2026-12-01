@@ -1,5 +1,5 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { createClient, type SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { recoverSeparation } from "./recover-separation.ts";
 
 const corsHeaders = {
@@ -22,7 +22,7 @@ async function signCallback(separationId: string, secret: string) {
 serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
   if (req.method !== "POST") return json({ error: "Method not allowed" }, 405);
-  let userId = ""; let separationId = ""; let debitedAmount = 0; let admin: any;
+  let userId = ""; let separationId = ""; let debitedAmount = 0; let admin: SupabaseClient | undefined;
   try {
     const authorization = req.headers.get("Authorization");
     if (!authorization?.startsWith("Bearer ")) throw new RequestError("Необходима авторизация", 401);

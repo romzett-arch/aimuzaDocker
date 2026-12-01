@@ -1,5 +1,16 @@
 import { isStorageAdmin } from './storage-identity.js';
 
+export function getMediaPathSegments(filePath) {
+  const segments = String(filePath || '').replace(/\\/g, '/').split('/').filter(Boolean);
+  if (segments.some((segment) => segment === '.' || segment === '..')) {
+    const error = new Error('Storage path must not contain traversal segments');
+    error.status = 403;
+    error.code = 'STORAGE_PATH_OWNERSHIP_REQUIRED';
+    throw error;
+  }
+  return segments;
+}
+
 export function assertOwnedMediaPath(user, bucket, filePath) {
   if (user?.role === 'service_role') return;
   if (bucket==='ad-creatives' && isStorageAdmin(user)) return;
@@ -10,14 +21,8 @@ export function assertOwnedMediaPath(user, bucket, filePath) {
     error.code = 'STORAGE_SERVER_ONLY';
     throw error;
   }
-  const segments = String(filePath || '').replace(/\\/g, '/').split('/').filter(Boolean);
+  const segments = getMediaPathSegments(filePath);
   if(bucket==='gallery' && segments.length<3) throw Object.assign(new Error('Gallery asset path is required'),{status:403,code:'STORAGE_PATH_OWNERSHIP_REQUIRED'});
-  if (segments.some((segment) => segment === '.' || segment === '..')) {
-    const error = new Error('Storage path must not contain traversal segments');
-    error.status = 403;
-    error.code = 'STORAGE_PATH_OWNERSHIP_REQUIRED';
-    throw error;
-  }
   if (bucket === 'tracks' && segments[0] === 'silk-releases') return;
   if (!segments[0] || segments[0] !== user?.id) {
     const error = new Error('Storage path must belong to the authenticated user');

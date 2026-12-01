@@ -18,7 +18,7 @@ COPY . .
 # Сервер импортирует std и Supabase до открытия порта. Кэшируем этот граф при
 # сборке, чтобы запуск контейнера не зависел от доступа прод-сервера к deno.land.
 RUN deno cache --frozen --lock=deno.lock --import-map=import_map.json server.ts functions/*/index.ts
-RUN deno check --cached-only --frozen --lock=deno.lock --import-map=import_map.json \
+RUN deno check --cached-only --frozen --lock=deno.lock --import-map=import_map.json server.ts \
     functions/suno-generate/index.ts functions/generate-release-package/index.ts \
     functions/lyrics-deposit/index.ts functions/track-deposit/index.ts functions/yookassa-callback/index.ts
 

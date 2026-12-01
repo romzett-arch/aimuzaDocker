@@ -21,7 +21,7 @@ export async function assertRestMutationAccess(client, req, operation) {
   const table = sanitizeTable(tableName);
   await assertAdminEmailAccess(client, tableName, user);
   assertCatalogMutationAccess(tableName, user);
-  assertForumMutationAccess(tableName, user);
+  assertForumMutationAccess(tableName, user, operation);
   assertMarketplaceMutationAccess(tableName, user);
   assertEventsMutationAccess(tableName, user);
   assertEconomyMutationAccess(tableName, user, operation);

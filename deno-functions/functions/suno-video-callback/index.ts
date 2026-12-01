@@ -1,10 +1,11 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import type { VideoProviderPayload } from "../_shared/music-video/provider.ts";
 import { corsHeaders, videoJson } from "../_shared/music-video/responses.ts";
 import { matchVideoAddon } from "./match-addon.ts";
 import { settleVideo } from "./settle-video.ts";
 
-function getTaskId(payload: Record<string, any>): string | null {
+function getTaskId(payload: VideoProviderPayload): string | null {
   return payload?.data?.task_id
     ?? payload?.data?.taskId
     ?? payload?.task_id
@@ -12,7 +13,7 @@ function getTaskId(payload: Record<string, any>): string | null {
     ?? null;
 }
 
-function getVideoUrl(payload: Record<string, any>): string | null {
+function getVideoUrl(payload: VideoProviderPayload): string | null {
   return payload?.data?.video_url
     ?? payload?.data?.videoUrl
     ?? payload?.data?.data?.[0]?.video_url
@@ -48,7 +49,7 @@ serve(async (req) => {
       });
     }
 
-    const body = await req.json();
+    const body: VideoProviderPayload = await req.json();
     console.log("Suno video callback received:", JSON.stringify(body));
 
     const { code, msg, data } = body;

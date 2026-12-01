@@ -133,7 +133,9 @@ serve(async (req: Request) => {
       if (!trustedAudioUrl) throw new Error("Invalid uploaded track storage path");
     }
 
-    const username = (track as any)?.profiles?.username || "Unknown";
+      const profile: unknown = track?.profiles;
+      const username = profile && typeof profile === "object" && "username" in profile
+        && typeof profile.username === "string" && profile.username ? profile.username : "Unknown";
 
     console.log(`Normalizing audio for track ${track_id}: ${trustedAudioUrl}`);
 

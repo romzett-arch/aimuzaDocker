@@ -23,7 +23,7 @@ serve(async (req) => {
   let requestId: string = crypto.randomUUID();
   let jobCreated = false;
   let dispatched = false;
-  let adminClient: SupabaseClient<any> | null = null;
+  let adminClient: SupabaseClient | null = null;
 
   try {
     const authHeader = req.headers.get("Authorization");

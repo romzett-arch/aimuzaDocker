@@ -9,6 +9,8 @@ export const PUBLIC_SETTING_KEYS = ['generation_price','max_lyrics_length','max_
 const PUBLIC_SERVICE_COLUMNS=new Set(['id','name','name_ru','description','description_ru','price_rub','price_aipci','is_active','sort_order','category','icon','created_at','updated_at']);
 const PRIVATE_MESSAGE_TABLES = new Set(['messages','conversations','conversation_participants','message_reactions']);
 const PUBLIC_PROFILE_COLUMNS = new Set(['id','user_id','username','display_name','avatar_url','bio','created_at','role','is_verified','verification_type','followers_count']);
+const FORUM_AUTHOR_VIEW = 'forum_author_profiles';
+const FORUM_AUTHOR_COLUMNS = new Set(['user_id', 'username', 'avatar_url']);
 export function isCoreAdmin(user) { return user?.role === 'service_role' || ['admin','super_admin','superadmin'].includes(user?.app_role); }
 export function accessError(status=403, message='Access denied') {
   return Object.assign(new Error(message), {status,code:'REST_ACCESS_DENIED'});
@@ -23,6 +25,7 @@ function assertPublicFilters(query,allowed) {
   }
 }
 export async function assertCoreRestAccess(table,user,operation,client) {
+  if (table === FORUM_AUTHOR_VIEW && operation !== 'read') throw accessError(403, 'Public author view is read-only');
   if (user?.role === 'service_role') return;
   if (!KNOWN.has(table) || INTERNAL.has(table)) throw accessError();
   if (operation !== 'read' && !user?.id) throw accessError(401,'Authentication required');
@@ -33,6 +36,8 @@ export async function assertCoreRestAccess(table,user,operation,client) {
   if (PRIVATE_MESSAGE_TABLES.has(table) && operation !== 'read') throw accessError(403,'Use the authorized messaging RPC');
   if (!isCoreAdmin(user) && table !== 'settings') {
     const {rows} = await client.query("SELECT c.relrowsecurity,c.relkind FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relname=$1",[table]);
+    // The security-barrier forum view limits the rows and PostgreSQL views have no RLS of their own.
+    if (table === FORUM_AUTHOR_VIEW && rows[0]?.relkind === 'v') return;
     if (!rows[0]?.relrowsecurity && !['profiles_public'].includes(table)) throw accessError(403,'Resource has no end-user row policy');
   }
 }
@@ -49,6 +54,14 @@ export function coreScope(table,user,start=1) {
   return {sql:'',params:[]};
 }
 export function coreReadColumns(table,user,query,columns) {
+  if (table === FORUM_AUTHOR_VIEW) {
+    assertPublicFilters(query, FORUM_AUTHOR_COLUMNS);
+    if (columns === '*') return [...FORUM_AUTHOR_COLUMNS].map(column => `"${column}"`).join(',');
+    for (const name of columns.matchAll(/"([a-zA-Z_][a-zA-Z0-9_]*)"/g)) {
+      if (!FORUM_AUTHOR_COLUMNS.has(name[1])) throw accessError();
+    }
+    return columns;
+  }
   if(table==='addon_services'&&!isCoreAdmin(user)) {
     assertPublicFilters(query,PUBLIC_SERVICE_COLUMNS);
     if(columns==='*')return [...PUBLIC_SERVICE_COLUMNS].map(c=>`"${c}"`).join(',');

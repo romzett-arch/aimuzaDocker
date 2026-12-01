@@ -85,7 +85,7 @@ serve(async (req) => {
     const styleDescription = stylePrompts[style] || stylePrompts.abstract;
     const moodDescription = moodPrompts[mood] || moodPrompts.energetic;
     
-    let prompt = `Create a stunning, professional album cover art (1024x1024 pixels) for a music track.
+    const prompt = `Create a stunning, professional album cover art (1024x1024 pixels) for a music track.
 
 Track Information:
 - Title: "${track_title || 'Untitled'}"

@@ -3,7 +3,7 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { corsHeaders, DEEPSEEK_AGENT_ID } from "./types.ts";
 import type { RequestBody } from "./types.ts";
-import { checkAndDeductBalance } from "./billing.ts";
+import { chargeDeepseekLyrics, refundDeepseekLyrics } from "./billing.ts";
 import { buildPrompts } from "./prompts.ts";
 import { generateLyrics } from "./generate.ts";
 import { improveLyrics } from "./improve.ts";
@@ -21,7 +21,8 @@ serve(async (req) => {
   let persistenceFailed = false;
   let currentBody: RequestBody | null = null;
   let currentMode: string | null = null;
-  let previousBalanceForRefund: number | null = null;
+  let operationId: string | null = null;
+  let billingInProgress = false;
 
   try {
     const authHeader = req.headers.get("Authorization");
@@ -86,25 +87,26 @@ serve(async (req) => {
 
     const skipBilling = autoEval === true && (mode === "analyze_prompt" || mode === "analyze_style");
 
-    const billingResult = await checkAndDeductBalance(supabase, user_id, mode, skipBilling);
-    if (billingResult.error) {
-      const status = billingResult.error === "Недостаточно средств на балансе" ? 402 : 500;
-      return new Response(
-        JSON.stringify({ error: billingResult.error }),
-        { status, headers: { ...corsHeaders, "Content-Type": "application/json" } }
-      );
+    if (!skipBilling) {
+      operationId = crypto.randomUUID();
+      billingInProgress = true;
+      const charged = await chargeDeepseekLyrics(supabase, operationId, user_id, mode);
+      billingInProgress = false;
+      if (!charged) {
+        return new Response(
+          JSON.stringify({ error: "Недостаточно средств на балансе" }),
+          { status: 402, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+        );
+      }
     }
 
-    const { previousBalance } = billingResult;
-    previousBalanceForRefund = previousBalance;
     const callModel = createLyricsModel(TIMEWEB_TOKEN);
 
-    const chargedClient = supabase;
-    const restoreBalance = () => chargedClient.from("profiles").update({ balance: previousBalance }).eq("user_id", user_id);
-    const saveLyrics = (prompt: string, text: string) => chargedClient.from("generated_lyrics").insert({
+    const client = supabase;
+    const saveLyrics = (prompt: string, text: string) => client.from("generated_lyrics").insert({
       user_id, prompt, lyrics: text, title: null,
     });
-    const scenario = { body, callModel, restoreBalance, saveLyrics };
+    const scenario = { body, callModel, saveLyrics };
 
     // Await the operation here so failures pass through the existing refund path.
     switch (mode) {
@@ -156,7 +158,6 @@ serve(async (req) => {
         );
       }
 
-      await supabase.from("profiles").update({ balance: previousBalance }).eq("user_id", user_id);
       throw new Error("Ошибка API Timeweb");
     }
 
@@ -164,7 +165,6 @@ serve(async (req) => {
     console.log("Timeweb response received");
 
     if (!generatedContent) {
-      await supabase.from("profiles").update({ balance: previousBalance }).eq("user_id", user_id);
       throw new Error("Не удалось сгенерировать текст");
     }
 
@@ -252,15 +252,20 @@ serve(async (req) => {
     console.error("Error in deepseek-lyrics:", error);
     const message = error instanceof Error ? error.message : "Unknown error";
 
-    if (supabase && currentUserId && previousBalanceForRefund !== null && currentMode && currentMode !== "analyze_prompt" && currentMode !== "analyze_style") {
+    if (supabase && currentUserId && operationId) {
       try {
-        await supabase.from("profiles").update({ balance: previousBalanceForRefund }).eq("user_id", currentUserId);
+        await refundDeepseekLyrics(supabase, operationId, currentUserId);
       } catch (refundError) {
-        console.error("deepseek-lyrics refund failed:", refundError);
+        console.error("deepseek-lyrics refund failed:", operationId, refundError);
+        return new Response(JSON.stringify({ error: "Не удалось подтвердить возврат. Повторите позже." }), {
+          status: 503, headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
       }
     }
 
     if (persistenceFailed) return new Response(JSON.stringify({ error: message }), { status: 503, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+
+    if (billingInProgress) return new Response(JSON.stringify({ error: message }), { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } });
 
     if (currentBody && currentMode === "create_prompt") {
       return new Response(

@@ -43,6 +43,7 @@ const STAFF_UPDATE_COLUMNS = new Map([
   ['forum_topics', new Set(['is_hidden', 'is_locked', 'is_pinned', 'category_id'])],
   ['forum_reports', new Set(['status', 'moderator_id', 'resolution', 'resolved_at', 'auto_actioned'])],
   ['forum_warnings', new Set(['is_active', 'acknowledged_at', 'expires_at'])],
+  ['forum_warning_appeals', new Set(['status', 'resolved_by', 'moderator_response', 'resolved_at'])],
   ['forum_user_bans', new Set(['is_active', 'expires_at', 'cooldown_until'])],
   ['forum_warning_points', new Set(['points', 'total_points', 'last_decay_at', 'updated_at'])],
   ['forum_user_stats', new Set(['warnings_count', 'trust_level', 'updated_at'])],
@@ -123,7 +124,7 @@ export function isForumStaff(user) {
   return String(user?.app_role || '').toLowerCase() === 'moderator';
 }
 
-export function assertForumMutationAccess(table, user) {
+export function assertForumMutationAccess(table, user, operation) {
   if (!isForumTable(table)) return;
   if (!user?.id || user.role === 'anon') {
     const error = new Error('Authentication required for forum mutations');
@@ -132,6 +133,12 @@ export function assertForumMutationAccess(table, user) {
   }
   if ((ADMIN_ONLY_TABLES.has(table) || READ_ONLY_TABLES.has(table)) && !isForumAdmin(user)) {
     const error = new Error('Administrator permission required');
+    error.status = 403;
+    throw error;
+  }
+  if (table === 'forum_warning_appeals' && user.role !== 'service_role' && operation !== 'insert'
+      && (operation !== 'update' || !isForumStaff(user))) {
+    const error = new Error('Forum appeals can only be updated by moderators');
     error.status = 403;
     throw error;
   }
@@ -192,9 +199,12 @@ export async function assertForumInsertRelation(client, table, row, user) {
 }
 
 /** SQL predicate used by PATCH/DELETE to prevent cross-user mutations. */
-export function getForumMutationScope(table, user, parameterNumber) {
+export function getForumMutationScope(table, user, parameterNumber, operation) {
   if (!isForumTable(table) || isForumAdmin(user)) return { sql: '', params: [] };
   if (isForumStaff(user) && STAFF_GLOBAL_SCOPE_TABLES.has(table)) return { sql: '', params: [] };
+  if (table === 'forum_warning_appeals' && operation === 'update' && isForumStaff(user)) {
+    return { sql: '', params: [] };
+  }
   const ownerColumn = OWNER_COLUMNS.get(table);
   if (ownerColumn) {
     return { sql: `"${ownerColumn}" = $${parameterNumber}`, params: [user.id] };

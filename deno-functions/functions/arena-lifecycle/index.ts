@@ -123,7 +123,7 @@ serve(async (req) => {
       .limit(50);
 
     if (recentEntries && recentEntries.length > 0) {
-      const uniqueUsers = [...new Set(recentEntries.map((e: any) => e.user_id))];
+      const uniqueUsers = [...new Set(recentEntries.map((e) => e.user_id))];
       let achievementsAwarded = 0;
       for (const uid of uniqueUsers) {
         const { data: count } = await supabase.rpc("check_contest_achievements", { p_user_id: uid });

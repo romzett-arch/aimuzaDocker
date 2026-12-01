@@ -15,8 +15,11 @@ export async function sha256Hex(value: string): Promise<string> {
 }
 
 export function sanitizeBaseName(value: string): string {
-  return (value || "release-track")
-    .replace(/[<>:"/\\|?*\u0000-\u001F]/g, "_")
+  const characters = Array.from(value || "release-track", (character) =>
+    character.charCodeAt(0) < 32 ? "_" : character
+  );
+  return characters.join("")
+    .replace(/[<>:"/\\|?*]/g, "_")
     .replace(/\s+/g, " ")
     .trim()
     .slice(0, 120) || "release-track";

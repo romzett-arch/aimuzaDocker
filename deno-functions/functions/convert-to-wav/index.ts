@@ -1,5 +1,5 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { createClient, type SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { corsHeaders } from "./constants.ts";
 import { validateAuth, AuthError } from "./auth.ts";
 import { copyWavToStorage, convertMp3ToWavViaFfmpeg } from "./utils.ts";
@@ -26,7 +26,7 @@ function toInternalStorageUrl(rawUrl: string, storageOrigin: string): string {
 }
 
 async function persistAddonState(
-  supabase: ReturnType<typeof createClient>,
+  supabase: SupabaseClient,
   params: {
     trackId: string;
     userId: string;
@@ -37,7 +37,7 @@ async function persistAddonState(
 ): Promise<string> {
   const { trackId, userId, addonServiceId, status, resultUrl } = params;
   let wavTaskId: string | null=null;
-  try {wavTaskId=JSON.parse(resultUrl)?.wav_task_id||null;} catch {}
+  try {wavTaskId=JSON.parse(resultUrl)?.wav_task_id||null;} catch { /* Legacy URLs are not JSON. */ }
   if(status==='completed') {
     const {data:existing}=await supabase.from('track_addons').select('id').eq('track_id',trackId).eq('addon_service_id',addonServiceId).single();
     if(!existing) throw new Error('WAV reservation missing');

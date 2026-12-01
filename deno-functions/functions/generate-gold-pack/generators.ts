@@ -1,4 +1,4 @@
-import type { TrackMetadata } from "./types.ts";
+import type { CertificateTrack, TrackMetadata } from "./types.ts";
 
 export function generateSilkXml(track: TrackMetadata): string {
   const now = new Date().toISOString();
@@ -88,7 +88,7 @@ function escapeHtml(value: string | null | undefined): string {
     .replaceAll("'", "&#39;");
 }
 
-export function generateCertificateHtml(track: TrackMetadata, registeredAt?: string): string {
+export function generateCertificateHtml(track: CertificateTrack, registeredAt?: string): string {
   const certificateDate = registeredAt || track.processing_completed_at || track.created_at || new Date().toISOString();
   const formattedDate = new Date(certificateDate).toLocaleString("ru-RU", {
     day: "2-digit",

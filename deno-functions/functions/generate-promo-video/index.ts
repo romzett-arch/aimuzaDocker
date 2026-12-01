@@ -1,6 +1,6 @@
 /// <reference types="https://esm.sh/@anthropic-ai/sdk@0.25.0" />
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.1";
+import { createClient, type SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.49.1";
 
 declare const EdgeRuntime: {
   waitUntil(promise: Promise<unknown>): void;
@@ -210,7 +210,7 @@ serve(async (req: Request) => {
 });
 
 // Simulate video generation for development/fallback
-async function simulateVideoGeneration(supabase: any, promoVideoId: string, track: any) {
+async function simulateVideoGeneration(supabase: SupabaseClient, promoVideoId: string, track: { audio_url: string | null; cover_url: string | null }) {
   console.log("Simulating video generation...");
 
   // Simulate progress updates

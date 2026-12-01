@@ -1,7 +1,7 @@
 import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2";
-import { fetchVideoRecordInfo } from "../_shared/music-video/provider.ts";
+import { fetchVideoRecordInfo, type VideoProviderPayload } from "../_shared/music-video/provider.ts";
 
-function getMusicId(payload: Record<string, any>): string | null {
+function getMusicId(payload: VideoProviderPayload): string | null {
   return payload?.data?.musicId
     ?? payload?.data?.music_id
     ?? payload?.data?.data?.[0]?.id
@@ -88,7 +88,7 @@ type MatchResult =
 export async function matchVideoAddon(
   supabase: SupabaseClient,
   taskId: string | null,
-  payload: Record<string, any>,
+  payload: VideoProviderPayload,
 ): Promise<MatchResult> {
   let musicId = getMusicId(payload);
   const { data: addonService, error: addonServiceError } = await supabase

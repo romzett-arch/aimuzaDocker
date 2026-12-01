@@ -30,7 +30,7 @@ serve(async (req) => {
     );
 
     const token = authHeader.replace("Bearer ", "");
-    const { data: claimsData, error: claimsError } = await (supabase.auth as any).getClaims?.(token) ?? { data: null, error: new Error("getClaims not available") };
+    const { data: claimsData, error: claimsError } = await supabase.auth.getClaims?.(token) ?? { data: null, error: new Error("getClaims not available") };
     if (claimsError || !claimsData?.claims?.sub) {
       return new Response(
         JSON.stringify({ error: "Неверный токен" }),
