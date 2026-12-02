@@ -37,6 +37,7 @@ const ALLOWED_RPC = new Set([
   'admin_reconcile_expired_blocks', 'admin_revoke_user_role', 'admin_set_user_permission',
   'admin_adjust_user_xp', 'admin_extend_promotion',
   'admin_get_user_financial_summary', 'admin_send_mass_broadcast', 'admin_set_maintenance_access',
+  'admin_list_cash_topups', 'admin_reset_monetization_dashboard',
   'admin_get_ad_analytics', 'admin_get_addon_breakdown', 'admin_get_forum_activity',
   'admin_get_forum_overview', 'admin_get_forum_promo_stats', 'admin_get_generation_finance_daily',
   'admin_get_generation_hourly', 'admin_get_generation_summary', 'admin_get_log_summary',
