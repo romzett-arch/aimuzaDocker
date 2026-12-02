@@ -103,7 +103,7 @@ export function registerYandexId(router, database = pool) {
       const flow = (await client.query(`DELETE FROM auth.yandex_flows WHERE ticket_hash=$1 AND binding_hash=$2 AND destination=$3 AND expires_at>now() RETURNING *`, [digest(ticket), digest(binding), destination])).rows[0];
       if (!flow || !flow.profile) fail('YANDEX_EXPIRED');
       if (flow.link_user_id && (req.user?.id !== flow.link_user_id || req.user.session_version !== flow.link_version)) fail('YANDEX_SESSION_EXPIRED');
-      const user = await resolveYandexUser(client, flow);
+      const user = await resolveYandexUser(client, req.maintenanceLoginOnly ? { ...flow, consent: false } : flow);
       const current = await freshRoles(client, { ...user, session_origin: 'yandex' });
       const access_token = signToken(current), refresh_token = await issueRefresh(client, current);
       await client.query('UPDATE auth.users SET last_sign_in_at=now() WHERE id=$1', [user.id]);

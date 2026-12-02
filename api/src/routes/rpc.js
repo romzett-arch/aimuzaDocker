@@ -5,6 +5,7 @@
  */
 import { Router } from 'express';
 import { assertCoreRpcAccess } from '../security/core-rpc-policy.js';
+import { FEED_RPC, extractFeedContext } from '../security/feed-rpc-policy.js';
 import { gatewayPool as pool } from '../gateway-db.js';
 import { setJwtClaims } from './rest-utils.js';
 import { rpcAnonLimiter } from '../middleware/rpcRateLimit.js';
@@ -22,6 +23,8 @@ const RPC_BUSINESS_CODE_RE = /^[a-z][a-z0-9_]+$/i;
 const LYRICS_RESERVATION_ERRORS = new Set(['Lyrics price changed', 'Lyrics request conflict']);
 
 const ALLOWED_RPC = new Set([
+  ...FEED_RPC,
+  'get_site_maintenance_status',
   'admin_create_promo_campaign', 'admin_issue_promo_codes', 'admin_set_promo_status', 'admin_list_promo_campaigns',
   'admin_set_promo_topup_percent', 'create_promo_topup_payment', 'admin_delete_promo_campaign',
   'use_promo_code', 'get_my_promo_bonuses', 'get_my_promo_release_tracks', 'check_promo_track_upload_limit',
@@ -190,6 +193,7 @@ async function handleRpc(req, res) {
     }
 
     const params = { ...((req.method === 'GET') ? req.query : (req.body || {})) };
+    const feedContext = extractFeedContext(fnName, params);
     assertForumRpcAccess(fnName, req.user, params);
     assertEventsRpcAccess(fnName, req.user, params);
     assertEconomyRpcAccess(fnName, req.user, params);
@@ -215,6 +219,9 @@ async function handleRpc(req, res) {
     await client.query('BEGIN');
 
     await setJwtClaims(client,req.user);
+    if (feedContext) {
+      await client.query("SELECT set_config('feed.stream', $1, true), set_config('feed.device', $2, true)", feedContext);
+    }
 
     let sql;
     let sqlParams;

@@ -103,7 +103,7 @@ export function registerVkId(router, database = pool) {
       const flow = (await client.query(`DELETE FROM auth.vkid_flows WHERE ticket_hash=$1 AND binding_hash=$2 AND destination=$3 AND expires_at>now() RETURNING *`, [digest(ticket), digest(binding), destination])).rows[0];
       if (!flow || !flow.profile) fail('VKID_EXPIRED');
       if (flow.link_user_id && (req.user?.id !== flow.link_user_id || req.user.session_version !== flow.link_version)) fail('VKID_SESSION_EXPIRED');
-      const user = await resolveVkUser(client, flow);
+      const user = await resolveVkUser(client, req.maintenanceLoginOnly ? { ...flow, consent: false } : flow);
       const current = await freshRoles(client, { ...user, session_origin: 'vkid' });
       const access_token = signToken(current), refresh_token = await issueRefresh(client, current);
       await client.query('UPDATE auth.users SET last_sign_in_at=now() WHERE id=$1', [user.id]);

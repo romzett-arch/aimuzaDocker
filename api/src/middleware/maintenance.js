@@ -4,36 +4,37 @@
  * Caches maintenance status and whitelist to avoid DB queries on every request.
  */
 import { pool } from '../db.js';
+import { isCoreAdmin } from '../security/core-rest-policy.js';
 
 let maintenanceActive = false;
 let whitelistedUserIds = new Set();
 let lastCheck = 0;
+let refreshInFlight;
 const CHECK_INTERVAL_MS = 10_000;
 
 async function refreshMaintenanceStatus() {
+  if (refreshInFlight) return refreshInFlight;
   const now = Date.now();
   if (now - lastCheck < CHECK_INTERVAL_MS) return;
   lastCheck = now;
 
-  try {
-    const { rows } = await pool.query(
-      `SELECT COALESCE((SELECT lower(value) = 'true' FROM public.settings WHERE key = 'maintenance_mode'), false) AS active`
-    );
-    maintenanceActive = rows[0]?.active === true;
-
-    if (maintenanceActive) {
-      const wl = await pool.query(`SELECT user_id::text FROM public.maintenance_whitelist`);
-      whitelistedUserIds = new Set(wl.rows.map(r => r.user_id));
+  refreshInFlight = (async () => {
+    try {
+      const { rows } = await pool.query(
+        `SELECT public.is_maintenance_active() AS active,
+          ARRAY(SELECT user_id::text FROM public.maintenance_whitelist) AS whitelist`
+      );
+      maintenanceActive = rows[0]?.active === true;
+      whitelistedUserIds = new Set(rows[0]?.whitelist ?? []);
+    } catch (err) {
+      console.error('[Maintenance] Status check failed:', err.message);
+      maintenanceActive = true;
+      whitelistedUserIds = new Set();
+    } finally {
+      refreshInFlight = undefined;
     }
-  } catch (err) {
-    console.error('[Maintenance] Status check failed:', err.message);
-    // Fail-closed: treat as maintenance active on error
-    maintenanceActive = true;
-  }
-}
-
-function isAdminRole(appRole) {
-  return appRole === 'admin' || appRole === 'super_admin';
+  })();
+  return refreshInFlight;
 }
 
 /**
@@ -52,26 +53,32 @@ export async function maintenanceGuard(req, res, next) {
   // Read-only methods always pass
   if (['GET', 'HEAD', 'OPTIONS'].includes(req.method)) return next();
 
-
-
-
-  try {
-    await refreshMaintenanceStatus();
-  } catch (err) {
-    console.error('[Maintenance] refreshMaintenanceStatus threw:', err.message);
-    maintenanceActive = true;
+  if (isCoreAdmin(req.user) && [
+    '/rest/v1/settings', '/rest/v1/maintenance_whitelist', '/rest/v1/rpc/admin_set_maintenance_access',
+  ].includes(req.path)) {
+    res.once('finish', () => {
+      if (res.statusCode < 400) lastCheck = 0;
+    });
   }
+
+  if ([
+    '/auth/v1/token', '/auth/v1/logout', '/auth/v1/recover',
+    '/functions/v1/maintenance-status', '/rest/v1/rpc/get_site_maintenance_status',
+  ].includes(req.path)) return next();
+  if (req.path.includes('/send-auth-email')) return next();
+
+  await refreshMaintenanceStatus();
 
   if (!maintenanceActive) return next();
 
-  // Always allow login
-  if (req.path.startsWith('/auth/v1/token')) return next();
-
-  // Always allow maintenance status check
-  if (req.path.includes('/maintenance-status')) return next();
-
-  // Allow password reset flow
-  if (req.path.includes('/auth/v1/recover') || req.path.includes('/send-auth-email')) return next();
+  // Site sign-in stays available for linked accounts. Exchanges begun before maintenance
+  // also pass through this gate and cannot create an account while the flag is active.
+  const oauthStep = /^\/auth\/v1\/(?:vkid|yandex)\/(start|exchange)$/.exec(req.path)?.[1];
+  if (req.method === 'POST' && oauthStep && req.body?.destination === 'site') {
+    req.maintenanceLoginOnly = true;
+    if (oauthStep === 'start') req.body.loginOnly = true;
+    return next();
+  }
 
   // External service callbacks must always pass (Suno, Robokassa, YooKassa, etc.)
   const CALLBACK_PATHS = [
@@ -82,10 +89,7 @@ export async function maintenanceGuard(req, res, next) {
   if (CALLBACK_PATHS.some(p => req.path.includes(p))) return next();
 
   // Service role (inter-service calls) always allowed
-  if (req.user?.role === 'service_role') return next();
-
-  // Admin users pass
-  if (req.user && isAdminRole(req.user.app_role)) return next();
+  if (isCoreAdmin(req.user)) return next();
 
   // Whitelisted users pass
   if (req.user && whitelistedUserIds.has(req.user.id)) return next();
