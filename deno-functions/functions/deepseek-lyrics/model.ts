@@ -1,26 +1,18 @@
-import { loggedTimewebFetch } from "../_shared/timeweb-audit.ts";
-import { DEEPSEEK_AGENT_ID } from "./types.ts";
-
-const modelName = "qwen3.5-flash";
+import { siteTextFetch, type TextModelConnection } from "../_shared/site-text-model.ts";
 
 type LyricsPrompts = { systemPrompt: string; userPrompt: string };
 
-export function createLyricsModel(token: string) {
-  const apiUrl = `https://agent.timeweb.cloud/api/v1/cloud-ai/agents/${DEEPSEEK_AGENT_ID}/v1/chat/completions`;
+export function createLyricsModel(connection: TextModelConnection, service: string) {
   return ({ systemPrompt, userPrompt }: LyricsPrompts, temperature: number): Promise<Response> =>
-    loggedTimewebFetch({
+    siteTextFetch(connection, {
       source: "deepseek-lyrics",
       action: "generate_lyrics",
       reason: "Пользователь запросил генерацию текста песни",
-    }, apiUrl, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "Authorization": `Bearer ${token}` },
-      body: JSON.stringify({
-        model: modelName,
-        messages: [{ role: "system", content: systemPrompt }, { role: "user", content: userPrompt }],
-        temperature,
-      }),
-    });
+      entityType: service,
+    }, {
+      messages: [{ role: "system", content: systemPrompt }, { role: "user", content: userPrompt }],
+      temperature,
+    }, 45000);
 }
 
 export type LyricsModel = ReturnType<typeof createLyricsModel>;

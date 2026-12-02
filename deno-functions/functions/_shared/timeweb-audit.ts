@@ -1,4 +1,4 @@
-type AuditContext = {
+export type AuditContext = {
   source: string;
   action: string;
   reason: string;
@@ -41,7 +41,7 @@ function describeRequest(init?: RequestInit) {
   }
 }
 
-async function insertAudit(context: AuditContext, request: Record<string, unknown>) {
+async function insertAudit(context: AuditContext, request: Record<string, unknown>, provider: string) {
   const supabaseUrl = Deno.env.get("SUPABASE_URL");
   if (!supabaseUrl || !Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")) return null;
 
@@ -51,7 +51,7 @@ async function insertAudit(context: AuditContext, request: Record<string, unknow
     headers: { ...getAuditHeaders(), Prefer: "return=minimal" },
     body: JSON.stringify({
       id,
-      provider: "timeweb",
+      provider,
       source: context.source,
       action: context.action,
       reason: context.reason,
@@ -85,13 +85,14 @@ export async function loggedTimewebFetch(
   context: AuditContext,
   input: string | URL,
   init?: RequestInit,
+  provider = "timeweb",
 ): Promise<Response> {
   const startedAt = Date.now();
   const requestInfo = describeRequest(init);
   let auditId: string | null = null;
 
   try {
-    auditId = await insertAudit(context, requestInfo);
+    auditId = await insertAudit(context, requestInfo, provider);
   } catch (error) {
     console.warn("[timeweb-audit] Pre-request logging failed:", error);
   }
@@ -101,21 +102,24 @@ export async function loggedTimewebFetch(
   try {
     const response = await fetch(input, init);
     let usage: TokenUsage = {};
+    let hasModelContent = false;
     try {
       const payload = await response.clone().json();
       usage = payload?.usage || {};
+      const content = payload?.choices?.[0]?.message?.content;
+      hasModelContent = typeof content === "string" ? Boolean(content.trim()) : Array.isArray(content) && content.length > 0;
     } catch {
       // Some error responses are not JSON.
     }
 
     await updateAudit(auditId, {
-      status: response.ok ? "completed" : "failed",
+      status: response.ok && hasModelContent ? "completed" : "failed",
       http_status: response.status,
       prompt_tokens: usage.prompt_tokens ?? null,
       completion_tokens: usage.completion_tokens ?? null,
       total_tokens: usage.total_tokens ?? null,
       duration_ms: Date.now() - startedAt,
-      error: response.ok ? null : `Timeweb HTTP ${response.status}`,
+      error: !response.ok ? `${provider} HTTP ${response.status}` : hasModelContent ? null : "Empty model response",
     }).catch((error) => console.warn("[timeweb-audit] Post-request logging failed:", error));
 
     return response;

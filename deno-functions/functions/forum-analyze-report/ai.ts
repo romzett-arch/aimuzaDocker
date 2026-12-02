@@ -1,18 +1,11 @@
-import { loggedTimewebFetch } from "../_shared/timeweb-audit.ts";
+import { resolveSiteTextModel, siteTextFetch } from "../_shared/site-text-model.ts";
 import type { AIAnalysisResult } from "./types.ts";
-import { TIMEWEB_AGENT_ACCESS_ID } from "./constants.ts";
 
 export async function analyzeWithAI(
   content: string,
   reportReason: string,
   reportDetails: string | null
 ): Promise<AIAnalysisResult> {
-  const TIMEWEB_TOKEN = Deno.env.get("TIMEWEB_AGENT_TOKEN");
-  if (!TIMEWEB_TOKEN) {
-    console.warn("[analyze-report] TIMEWEB_AGENT_TOKEN not configured, using heuristic");
-    return heuristicAnalysis(content);
-  }
-
   const systemPrompt = `Ты — AI-модератор музыкального форума. На этот пост/тему поступила жалоба.
 
 Причина жалобы: "${reportReason}"
@@ -39,23 +32,16 @@ ${reportDetails ? `Детали: "${reportDetails}"` : ""}
 Отвечай СТРОГО JSON: {"verdict": "violation"|"clean"|"uncertain", "confidence": 0.0-1.0, "category": "...", "reason": "краткое пояснение на русском до 100 символов"}`;
 
   try {
-    const apiUrl = `https://agent.timeweb.cloud/api/v1/cloud-ai/agents/${TIMEWEB_AGENT_ACCESS_ID}/v1/chat/completions`;
+    const connection = await resolveSiteTextModel();
+    if (!connection) return heuristicAnalysis(content);
 
-    const response = await loggedTimewebFetch({ source: "forum-analyze-report", action: "analyze_forum_report", reason: "Модерация жалобы на материал форума" }, apiUrl, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${TIMEWEB_TOKEN}`,
-      },
-      body: JSON.stringify({
-        model: "qwen3.5-flash",
-        messages: [
-          { role: "system", content: systemPrompt },
-          { role: "user", content: content.substring(0, 1500) },
-        ],
-        temperature: 0.1,
-        max_tokens: 300,
-      }),
+    const response = await siteTextFetch(connection, { source: "forum-analyze-report", action: "analyze_forum_report", reason: "Модерация жалобы на материал форума" }, {
+      messages: [
+        { role: "system", content: systemPrompt },
+        { role: "user", content: content.substring(0, 1500) },
+      ],
+      temperature: 0.1,
+      max_tokens: 300,
     });
 
     if (!response.ok) {

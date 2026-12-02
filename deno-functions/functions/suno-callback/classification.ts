@@ -1,6 +1,5 @@
-import { loggedTimewebFetch } from "../_shared/timeweb-audit.ts";
+import { resolveSiteTextModel, siteTextFetch } from "../_shared/site-text-model.ts";
 import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2";
-import { TIMEWEB_AGENT_ACCESS_ID } from "./types.ts";
 
 export async function classifyTrackWithAI(
   supabaseAdmin: SupabaseClient,
@@ -11,9 +10,9 @@ export async function classifyTrackWithAI(
   try {
     console.log(`Starting AI classification for track ${trackId}`);
 
-    const TIMEWEB_TOKEN = Deno.env.get("TIMEWEB_AGENT_TOKEN");
-    if (!TIMEWEB_TOKEN) {
-      console.error("TIMEWEB_AGENT_TOKEN not configured, skipping classification");
+    const connection = await resolveSiteTextModel();
+    if (!connection) {
+      console.error("Текстовая модель сайта не подключена, skipping classification");
       return;
     }
 
@@ -76,23 +75,13 @@ ${artistStylesList}
 Верни ТОЛЬКО JSON без markdown:
 {"genre_id": "...", "vocal_type_id": "...", "template_id": "..." или null, "artist_style_id": "..." или null}`;
 
-    const apiUrl = `https://agent.timeweb.cloud/api/v1/cloud-ai/agents/${TIMEWEB_AGENT_ACCESS_ID}/v1/chat/completions`;
 
-    const response = await loggedTimewebFetch({ source: "suno-callback", action: "classify_generated_track", reason: "Музыкальная генерация завершена; требуется классификация трека" }, apiUrl, {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${TIMEWEB_TOKEN}`,
-        "Content-Type": "application/json",
-        "x-proxy-source": "lovable-app",
-      },
-      body: JSON.stringify({
-        model: "qwen3.5-flash",
-        messages: [
-          { role: "system", content: "Ты музыкальный классификатор. Отвечай только JSON." },
-          { role: "user", content: prompt },
-        ],
-        temperature: 0.3,
-      }),
+    const response = await siteTextFetch(connection, { source: "suno-callback", action: "classify_generated_track", reason: "Музыкальная генерация завершена; требуется классификация трека" }, {
+      messages: [
+        { role: "system", content: "Ты музыкальный классификатор. Отвечай только JSON." },
+        { role: "user", content: prompt },
+      ],
+      temperature: 0.3,
     });
 
     if (!response.ok) {

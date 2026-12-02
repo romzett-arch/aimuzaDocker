@@ -31,6 +31,7 @@ const ALLOWED_RPC = new Set([
   'begin_lyrics_deposit_artifacts', 'claim_lyrics_deposit_artifacts', 'begin_release_package', 'process_verified_payment_completion',
   'complete_lyrics_job', 'fail_lyrics_job', 'reserve_lyrics_generation',
   'security_charge_deepseek_lyrics', 'security_refund_deepseek_lyrics',
+  'security_site_text_model', 'security_pay_site_text',
   'security_reserve_wav','security_fail_wav','security_claim_wav_callback','security_complete_wav',
   'accept_role_invitation', 'add_user_credits', 'admin_add_xp',   'admin_approve_purchase',
   'admin_cancel_role_invitation', 'admin_create_role_invitation', 'admin_process_verification',
@@ -126,6 +127,7 @@ const ALLOWED_RPC = new Set([
 // These functions are internal transaction boundaries. The API connects as
 // the database owner, so PostgreSQL GRANT alone cannot protect them here.
 const SERVICE_ROLE_ONLY_RPC = new Set([
+  'security_site_text_model', 'security_pay_site_text',
   'create_promo_topup_payment',
   'fail_suno_generation', 'register_suno_generation_task',
   'process_verified_payment_completion',

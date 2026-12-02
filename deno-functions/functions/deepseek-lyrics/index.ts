@@ -1,7 +1,8 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2";
-import { corsHeaders, DEEPSEEK_AGENT_ID } from "./types.ts";
+import { corsHeaders, MODE_SERVICE_MAP } from "./types.ts";
+import { resolveSiteTextModel } from "../_shared/site-text-model.ts";
 import type { RequestBody } from "./types.ts";
 import { chargeDeepseekLyrics, refundDeepseekLyrics } from "./billing.ts";
 import { buildPrompts } from "./prompts.ts";
@@ -80,9 +81,9 @@ serve(async (req) => {
 
     console.log("Timeweb lyrics request:", { mode, user_id, agent: 'DeepSeek', hasLyrics: !!lyrics, style, theme });
 
-    const TIMEWEB_TOKEN = Deno.env.get("TIMEWEB_AGENT_TOKEN");
-    if (!TIMEWEB_TOKEN) {
-      throw new Error("DeepSeek token not configured");
+    const connection = await resolveSiteTextModel();
+    if (!connection) {
+      throw new Error("Текстовая модель сайта не подключена");
     }
 
     const skipBilling = autoEval === true && (mode === "analyze_prompt" || mode === "analyze_style");
@@ -100,7 +101,7 @@ serve(async (req) => {
       }
     }
 
-    const callModel = createLyricsModel(TIMEWEB_TOKEN);
+    const callModel = createLyricsModel(connection, MODE_SERVICE_MAP[mode] || "generate_lyrics");
 
     const client = supabase;
     const saveLyrics = (prompt: string, text: string) => client.from("generated_lyrics").insert({
@@ -116,7 +117,6 @@ serve(async (req) => {
     }
 
     const { systemPrompt, userPrompt } = buildPrompts(mode, body);
-    console.log(`Calling DeepSeek agent: ${DEEPSEEK_AGENT_ID}`);
 
     const response = await callModel({ systemPrompt, userPrompt }, 0.8);
 

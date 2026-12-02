@@ -1,4 +1,4 @@
-import { loggedTimewebFetch } from "../_shared/timeweb-audit.ts";
+import { resolveSiteTextModel, siteTextFetch } from "../_shared/site-text-model.ts";
 /**
  * D5: AI-таргетинг рекламы
  * Qwen 3.5 Flash для rule-based matching: профиль пользователя vs кампании
@@ -11,8 +11,6 @@ const corsHeaders = {
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
 };
 
-const TIMEWEB_AGENT_ACCESS_ID =
-  Deno.env.get("TIMEWEB_AGENT_ID") || "df42cd86-5e91-459e-a95a-a7befb625292";
 
 serve(async (req: Request) => {
   if (req.method === "OPTIONS") {
@@ -251,8 +249,8 @@ serve(async (req: Request) => {
       }
     }
 
-    const TIMEWEB_TOKEN = Deno.env.get("TIMEWEB_AGENT_TOKEN");
-    if (!TIMEWEB_TOKEN || candidates.length < 2) {
+    const connection = candidates.length < 2 ? null : await resolveSiteTextModel().catch(() => null);
+    if (!connection) {
       const idx = Math.floor(Math.random() * candidates.length);
       return new Response(
         JSON.stringify({ ad: candidates[idx] }),
@@ -269,22 +267,13 @@ serve(async (req: Request) => {
 
     const userPrompt = `${userContext}\n\nРекламы:\n${adsText}\n\nНомер лучшей:`;
 
-    const apiUrl = `https://agent.timeweb.cloud/api/v1/cloud-ai/agents/${TIMEWEB_AGENT_ACCESS_ID}/v1/chat/completions`;
-    const response = await loggedTimewebFetch({ source: "ad-targeting", action: "select_ad_targeting", reason: "Подбор релевантной рекламы для текущего контекста" }, apiUrl, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${TIMEWEB_TOKEN}`,
-      },
-      body: JSON.stringify({
-        model: "qwen3.5-flash",
-        messages: [
-          { role: "system", content: systemPrompt },
-          { role: "user", content: userPrompt },
-        ],
-        temperature: 0.2,
-        max_tokens: 5,
-      }),
+    const response = await siteTextFetch(connection, { source: "ad-targeting", action: "select_ad_targeting", reason: "Подбор релевантной рекламы для текущего контекста" }, {
+      messages: [
+        { role: "system", content: systemPrompt },
+        { role: "user", content: userPrompt },
+      ],
+      temperature: 0.2,
+      max_tokens: 5,
     });
 
     let idx = 0;

@@ -8,15 +8,14 @@ export const corsHeaders = {
 };
 
 export const MODE_SERVICE_MAP: Record<string, string> = {
+  markup: "analyze_lyrics",
+  improve: "improve_lyrics",
   suggest_tags: "prompt_suggest_tags",
   build_style: "prompt_build_style",
   analyze_style: "prompt_check_style",
   analyze_prompt: "prompt_analyzer",
   auto_tag_all: "prompt_suggest_tags",
 };
-
-export const DEEPSEEK_AGENT_ID =
-  Deno.env.get("TIMEWEB_AGENT_ID") || "df42cd86-5e91-459e-a95a-a7befb625292";
 
 export type RequestBody = {
   mode: Mode;

@@ -1,14 +1,13 @@
-import { loggedTimewebFetch } from "../_shared/timeweb-audit.ts";
+import { resolveSiteTextModel, siteTextFetch } from "../_shared/site-text-model.ts";
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.39.3";
+
+import { extractReasoningContent, getFallbackContent, parseJsonFromResponse, type ChatCompletionResponse } from "./model-response.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
 };
-
-const TIMEWEB_AGENT_ACCESS_ID =
-  Deno.env.get("TIMEWEB_AGENT_ID") || "df42cd86-5e91-459e-a95a-a7befb625292";
 
 interface SeoGenerateRequest {
   entity_type: "track" | "profile" | "forum_topic" | "page";
@@ -27,88 +26,6 @@ interface SeoGenerateRequest {
     route?: string;
   };
   save_to_db?: boolean;
-}
-
-interface SeoGenerateResponse {
-  title: string;
-  description: string;
-  og_title: string;
-  og_description: string;
-  keywords: string[];
-  alt_text?: string;
-}
-
-type AiProvider = "deepseek" | "timeweb";
-
-interface ChatCompletionMessage {
-  content?: string | Array<{ type?: string; text?: string }>;
-  role?: string;
-  reasoning_content?: string;
-  provider_specific_fields?: {
-    reasoning_content?: string;
-  };
-}
-
-interface ChatCompletionResponse {
-  choices?: Array<{
-    finish_reason?: string;
-    index?: number;
-    message?: ChatCompletionMessage;
-  }>;
-}
-
-function normalizeModel(provider: AiProvider, configuredModel?: string): string {
-  const rawModel = configuredModel?.trim();
-  if (!rawModel) {
-    return provider === "timeweb" ? "qwen3.5-flash" : "deepseek-chat";
-  }
-
-  if (provider === "timeweb") {
-    const lowered = rawModel.toLowerCase();
-    if (
-      lowered === "deepseek-v3.2" ||
-      lowered === "deepseek-v3" ||
-      lowered.includes("reasoner") ||
-      lowered.includes("deepseek/deepseek-reasoner")
-    ) {
-      return "qwen3.5-flash";
-    }
-  }
-
-  return rawModel;
-}
-
-function extractMessageContent(message?: ChatCompletionMessage): string {
-  if (!message?.content) return "";
-
-  if (typeof message.content === "string") {
-    return message.content.trim();
-  }
-
-  return message.content
-    .map((part) => (typeof part.text === "string" ? part.text : ""))
-    .join("")
-    .trim();
-}
-
-function extractReasoningContent(message?: ChatCompletionMessage): string {
-  return (
-    message?.reasoning_content?.trim() ||
-    message?.provider_specific_fields?.reasoning_content?.trim() ||
-    ""
-  );
-}
-
-function getFallbackContent(message?: ChatCompletionMessage): string {
-  const directContent = extractMessageContent(message);
-  if (directContent) return directContent;
-
-  const reasoningContent = extractReasoningContent(message);
-  if (reasoningContent.includes("{")) {
-    return reasoningContent;
-  }
-
-  return "";
 }
 
 function buildPrompt(
@@ -178,23 +95,6 @@ ${userPrompt}
 }`;
 }
 
-function parseJsonFromResponse(text: string): SeoGenerateResponse | null {
-  try {
-    const fencedJsonMatch = text.match(/```(?:json)?\s*([\s\S]*?)\s*```/i);
-    if (fencedJsonMatch?.[1]) {
-      return JSON.parse(fencedJsonMatch[1].trim()) as SeoGenerateResponse;
-    }
-
-    const jsonMatch = text.match(/\{[\s\S]*\}/);
-    if (jsonMatch) {
-      return JSON.parse(jsonMatch[0]) as SeoGenerateResponse;
-    }
-  } catch {
-    // fallback
-  }
-  return null;
-}
-
 serve(async (req) => {
   if (req.method === "OPTIONS") {
     return new Response("ok", { headers: corsHeaders });
@@ -246,36 +146,12 @@ serve(async (req) => {
       );
     }
 
-    // 1. Читаем доступные ключи из api_keys и env
-    const { data: keyRows, error: keyError } = await supabase
-      .from("api_keys")
-      .select("service_name, key_value")
-      .in("service_name", ["DEEPSEEK_API_KEY", "TIMEWEB_AGENT_TOKEN"])
-      .eq("is_active", true)
-      .returns<{ service_name: string; key_value: string }[]>();
-
-    if (keyError) {
-      console.warn("[seo-ai-generate] api_keys fallback to env:", keyError.message);
-    }
-
-    const keyMap = (keyRows || []).reduce<Record<string, string>>((acc, row) => {
-      acc[row.service_name] = row.key_value;
-      return acc;
-    }, {});
-
-    const deepseekApiKey = Deno.env.get("DEEPSEEK_API_KEY")?.trim() || keyMap.DEEPSEEK_API_KEY?.trim() || "";
-    const timewebToken = Deno.env.get("TIMEWEB_AGENT_TOKEN")?.trim() || keyMap.TIMEWEB_AGENT_TOKEN?.trim() || "";
-
-    // 2. Читаем настройки из seo_ai_config
     const { data: configRows } = await supabase
       .from("seo_ai_config")
       .select("config_key, config_value")
       .in("config_key", [
         "prompt_template",
         "prompt_style",
-        "ai_provider",
-        "ai_model",
-        "ai_base_url",
         "product_profile",
         "forbidden_claims",
       ]);
@@ -289,70 +165,27 @@ serve(async (req) => {
     const forbiddenClaims = config.forbidden_claims || "бесплатно; номер 1; гарантированный успех; лучший без подтверждения";
     const promptTemplate = config.prompt_template || `Ты — senior SEO-редактор AIMUZA. ${productProfile} Пиши на русском, честно, конкретно и без переобещаний. Запрещённые формулировки: ${forbiddenClaims}.`;
     const promptStyle = config.prompt_style || "профессионально";
-    const configuredProvider = config.ai_provider?.trim().toLowerCase();
-
-    let provider: AiProvider | null = null;
-    if (configuredProvider === "timeweb" && timewebToken) {
-      provider = "timeweb";
-    } else if (configuredProvider === "deepseek" && deepseekApiKey) {
-      provider = "deepseek";
-    } else if (timewebToken) {
-      provider = "timeweb";
-    } else if (deepseekApiKey) {
-      provider = "deepseek";
-    }
-
-    if (!provider) {
+    const connection = await resolveSiteTextModel();
+    if (!connection) {
       return new Response(
-        JSON.stringify({
-          error: "AI не настроен. Укажите TIMEWEB_AGENT_TOKEN или DEEPSEEK_API_KEY.",
-        }),
+        JSON.stringify({ error: "Текстовая модель сайта не подключена." }),
         { status: 503, headers: { ...corsHeaders, "Content-Type": "application/json" } }
       );
     }
-
-    const model = normalizeModel(provider, config.ai_model);
-    const baseUrl = provider === "timeweb"
-      ? `https://agent.timeweb.cloud/api/v1/cloud-ai/agents/${TIMEWEB_AGENT_ACCESS_ID}/v1`
-      : (config.ai_base_url || "https://api.deepseek.com/v1").replace(/\/$/, "");
-    const apiKey = provider === "timeweb" ? timewebToken : deepseekApiKey;
-
+    const { provider, model } = connection;
     const fullPrompt = buildPrompt(entity_type, context, promptTemplate, promptStyle);
-
-    // 3. Вызов AI API (Timeweb Agent или DeepSeek OpenAI-compatible)
-    const chatUrl = `${baseUrl}/chat/completions`;
-    const buildChatBody = (selectedModel: string, systemContent: string, temperature: number, maxTokens: number) =>
-      JSON.stringify({
-        model: selectedModel,
-        messages: [
-          { role: "system", content: systemContent },
-          { role: "user", content: fullPrompt },
-        ],
+    const callModel = (systemContent: string, temperature: number, maxTokens: number) =>
+      siteTextFetch(connection, { source: "seo-ai-generate", action: "generate_seo", reason: "Генерация метаданных SEO" }, {
+        messages: [{ role: "system", content: systemContent }, { role: "user", content: fullPrompt }],
         temperature,
         max_tokens: maxTokens,
-      });
+      }, 45000);
 
-    const chatRes = await fetch(chatUrl, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${apiKey}`,
-      },
-      body: buildChatBody(
-        model,
-        "Ты возвращаешь только валидный JSON. Никакого текста до или после.",
-        0.2,
-        2200,
-      ),
-    });
-
+    const chatRes = await callModel("Ты возвращаешь только валидный JSON. Никакого текста до или после.", 0.2, 2200);
     if (!chatRes.ok) {
-      const errText = await chatRes.text();
-      console.error("[seo-ai-generate] API error:", provider, chatRes.status, errText);
+      console.error("[seo-ai-generate] API error:", provider, chatRes.status);
       return new Response(
-        JSON.stringify({
-          error: `Ошибка ${provider === "timeweb" ? "Timeweb Agent" : "DeepSeek"} API (${chatRes.status}): ${errText.slice(0, 200)}`,
-        }),
+        JSON.stringify({ error: `Провайдер текстовой модели вернул HTTP ${chatRes.status}` }),
         { status: 502, headers: { ...corsHeaders, "Content-Type": "application/json" } }
       );
     }
@@ -369,27 +202,13 @@ serve(async (req) => {
         hasReasoning: Boolean(reasoning),
       });
 
-      const retryModel = provider === "timeweb" ? "qwen3.5-flash" : model;
-      const retryRes = await fetch(chatUrl, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${apiKey}`,
-        },
-        body: buildChatBody(
-          retryModel,
-          "Без рассуждений. Сразу верни только валидный JSON-объект без markdown и пояснений.",
-          0,
-          3200,
-        ),
-      });
+      const retryRes = await callModel("Без рассуждений. Сразу верни только валидный JSON-объект без markdown и пояснений.", 0, 3200);
 
       if (retryRes.ok) {
         chatData = (await retryRes.json()) as ChatCompletionResponse;
         content = getFallbackContent(chatData?.choices?.[0]?.message);
       } else {
-        const retryErrText = await retryRes.text();
-        console.error("[seo-ai-generate] Retry API error:", provider, retryRes.status, retryErrText);
+        console.error("[seo-ai-generate] Retry API error:", provider, retryRes.status);
       }
     }
 

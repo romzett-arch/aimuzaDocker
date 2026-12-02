@@ -1,4 +1,4 @@
-import { loggedTimewebFetch } from "../_shared/timeweb-audit.ts";
+import { resolveSiteTextModel, siteTextFetch } from "../_shared/site-text-model.ts";
 /**
  * B7: AI-проверка метаданных для дистрибуции
  * Валидация по требованиям Spotify, Apple Music и др. стриминговых площадок
@@ -11,8 +11,6 @@ const corsHeaders = {
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
 };
 
-const TIMEWEB_AGENT_ACCESS_ID =
-  Deno.env.get("TIMEWEB_AGENT_ID") || "df42cd86-5e91-459e-a95a-a7befb625292";
 
 serve(async (req: Request) => {
   if (req.method === "OPTIONS") {
@@ -77,10 +75,10 @@ serve(async (req: Request) => {
       );
     }
 
-    const TIMEWEB_TOKEN = Deno.env.get("TIMEWEB_AGENT_TOKEN");
-    if (!TIMEWEB_TOKEN) {
+    const connection = await resolveSiteTextModel();
+    if (!connection) {
       return new Response(
-        JSON.stringify({ error: "TIMEWEB_AGENT_TOKEN not configured" }),
+        JSON.stringify({ error: "Текстовая модель сайта не подключена" }),
         { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } }
       );
     }
@@ -117,22 +115,13 @@ serve(async (req: Request) => {
 
 Проверь и верни JSON:`;
 
-    const apiUrl = `https://agent.timeweb.cloud/api/v1/cloud-ai/agents/${TIMEWEB_AGENT_ACCESS_ID}/v1/chat/completions`;
-    const response = await loggedTimewebFetch({ source: "distribution-check", action: "check_distribution", reason: "Проверка готовности релиза к дистрибуции" }, apiUrl, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${TIMEWEB_TOKEN}`,
-      },
-      body: JSON.stringify({
-        model: "qwen3.5-flash",
-        messages: [
-          { role: "system", content: systemPrompt },
-          { role: "user", content: userPrompt },
-        ],
-        temperature: 0.1,
-        max_tokens: 400,
-      }),
+    const response = await siteTextFetch(connection, { source: "distribution-check", action: "check_distribution", reason: "Проверка готовности релиза к дистрибуции" }, {
+      messages: [
+        { role: "system", content: systemPrompt },
+        { role: "user", content: userPrompt },
+      ],
+      temperature: 0.1,
+      max_tokens: 400,
     });
 
     if (!response.ok) {

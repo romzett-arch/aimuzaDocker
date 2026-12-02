@@ -1,4 +1,4 @@
-import { loggedTimewebFetch } from "../_shared/timeweb-audit.ts";
+import { resolveSiteTextModel, siteTextFetch } from "../_shared/site-text-model.ts";
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 
 const corsHeaders = {
@@ -6,8 +6,6 @@ const corsHeaders = {
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
 };
 
-const AGENT_ACCESS_ID =
-  Deno.env.get("TIMEWEB_AGENT_ID") || "df42cd86-5e91-459e-a95a-a7befb625292";
 
 // System prompt for generating style prompts from lyrics
 const SYSTEM_PROMPT = `Ты эксперт по созданию музыки с помощью музыкального AI. Твоя задача - анализировать текст песни и создавать промт для генерации музыки.
@@ -60,12 +58,11 @@ serve(async (req) => {
       );
     }
 
-    const TIMEWEB_TOKEN = Deno.env.get('TIMEWEB_AGENT_TOKEN');
-    if (!TIMEWEB_TOKEN) {
-      console.error('TIMEWEB_AGENT_TOKEN is not configured');
+    const connection = await resolveSiteTextModel();
+    if (!connection) {
       return new Response(
-        JSON.stringify({ error: 'Timeweb Agent token не настроен' }),
-        { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+        JSON.stringify({ error: 'Текстовая модель сайта не подключена' }),
+        { status: 503, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       );
     }
 
@@ -78,22 +75,13 @@ serve(async (req) => {
       userMessage = `ТРЕБОВАНИЯ ПОЛЬЗОВАТЕЛЯ (учти их в первую очередь): ${userPrompt}\n\n${userMessage}`;
     }
 
-    const apiUrl = `https://agent.timeweb.cloud/api/v1/cloud-ai/agents/${AGENT_ACCESS_ID}/v1/chat/completions`;
 
-    const response = await loggedTimewebFetch({ source: "analyze-lyrics", action: "analyze_lyrics", reason: "Пользователь запросил анализ текста песни" }, apiUrl, {
-      method: 'POST',
-      headers: {
-        'Authorization': `Bearer ${TIMEWEB_TOKEN}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        model: 'qwen3.5-flash',
-        messages: [
-          { role: 'system', content: SYSTEM_PROMPT },
-          { role: 'user', content: userMessage }
-        ],
-        temperature: 0.7,
-      }),
+    const response = await siteTextFetch(connection, { source: "analyze-lyrics", action: "analyze_lyrics", reason: "Пользователь запросил анализ текста песни", entityType: "analyze_lyrics" }, {
+      messages: [
+        { role: 'system', content: SYSTEM_PROMPT },
+        { role: 'user', content: userMessage }
+      ],
+      temperature: 0.7,
     });
 
     console.log('Timeweb response status:', response.status);

@@ -1,8 +1,9 @@
-import { loggedTimewebFetch } from "../_shared/timeweb-audit.ts";
+import { resolveSiteTextModel, siteTextFetch } from "../_shared/site-text-model.ts";
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { paySiteText } from "../_shared/site-text-billing.ts";
 import type { Mode } from "./constants.ts";
-import { corsHeaders, AGENT_ACCESS_ID, SERVICE_NAMES, DEFAULT_PRICES, MESSAGES, TAG_COLORS } from "./constants.ts";
+import { corsHeaders, SERVICE_NAMES, DEFAULT_PRICES, MESSAGES, TAG_COLORS } from "./constants.ts";
 import { buildPrompts } from "./prompts.ts";
 
 serve(async (req) => {
@@ -47,9 +48,9 @@ serve(async (req) => {
 
     console.log(`[forum-ai-helper] mode=${mode}, user=${user_id}, textLen=${text?.length || 0}`);
 
-    const TIMEWEB_TOKEN = Deno.env.get("TIMEWEB_AGENT_TOKEN");
-    if (!TIMEWEB_TOKEN) {
-      throw new Error("TIMEWEB_AGENT_TOKEN not configured");
+    const connection = await resolveSiteTextModel();
+    if (!connection) {
+      throw new Error("Текстовая модель сайта не подключена");
     }
 
     const serviceName = SERVICE_NAMES[mode];
@@ -60,12 +61,13 @@ serve(async (req) => {
       );
     }
 
-    const { data: service } = await supabase
+    const { data: service, error: serviceError } = await supabase
       .from("addon_services")
       .select("price_rub, is_active")
       .eq("name", serviceName)
       .maybeSingle();
 
+    if (serviceError) throw new Error("Не удалось получить цену услуги");
     if (service && !service.is_active) {
       return new Response(
         JSON.stringify({ error: "Эта функция временно отключена" }),
@@ -74,92 +76,40 @@ serve(async (req) => {
     }
 
     const price = service?.price_rub ?? DEFAULT_PRICES[mode];
-    const isFreeMode = price === 0;
-
-    let profile: { balance: number } | null = null;
-    let newBalance = 0;
-
-    if (!isFreeMode) {
-      const { data: profileData } = await supabase
-        .from("profiles")
-        .select("balance")
-        .eq("user_id", user_id)
-        .maybeSingle();
-      profile = profileData;
-
+    if (price > 0) {
+      const { data: profile } = await supabase.from("profiles").select("balance").eq("user_id", user_id).maybeSingle();
       if (!profile || (profile.balance || 0) < price) {
         return new Response(
           JSON.stringify({ error: "Недостаточно средств на балансе", required: price, balance: profile?.balance || 0 }),
           { status: 402, headers: { ...corsHeaders, "Content-Type": "application/json" } }
         );
       }
-
-      newBalance = (profile.balance || 0) - price;
-      const { error: balanceError } = await supabase
-        .from("profiles")
-        .update({ balance: newBalance })
-        .eq("user_id", user_id);
-
-      if (balanceError) {
-        throw new Error("Ошибка списания баланса");
-      }
-
-      await supabase.from("balance_transactions").insert({
-        user_id: user_id,
-        amount: -price,
-        balance_after: newBalance,
-        type: "forum_ai",
-        description: `Форум AI: ${MESSAGES[mode] || mode}`,
-        metadata: { mode, topicTitle },
-      });
     }
 
     const { systemPrompt, userPrompt } = buildPrompts(mode, text, topicTitle, topicContent, threadPosts);
 
-    const apiUrl = `https://agent.timeweb.cloud/api/v1/cloud-ai/agents/${AGENT_ACCESS_ID}/v1/chat/completions`;
 
-    const response = await loggedTimewebFetch({ source: "forum-ai-helper", action: "forum_assistance", reason: "Пользователь вызвал AI-помощника форума" }, apiUrl, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${TIMEWEB_TOKEN}`,
-      },
-      body: JSON.stringify({
-        model: "qwen3.5-flash",
-        messages: [
-          { role: "system", content: systemPrompt },
-          { role: "user", content: userPrompt },
-        ],
-        temperature: mode === "spell_check" || mode === "auto_tags" ? 0.1 : 0.7,
-      }),
+    const response = await siteTextFetch(connection, { source: "forum-ai-helper", action: "forum_assistance", reason: "Пользователь вызвал AI-помощника форума", entityType: serviceName }, {
+      messages: [
+        { role: "system", content: systemPrompt },
+        { role: "user", content: userPrompt },
+      ],
+      temperature: mode === "spell_check" || mode === "auto_tags" ? 0.1 : 0.7,
     });
 
     console.log(`[forum-ai-helper] Timeweb response status: ${response.status}`);
 
-    if (!response.ok) {
-      if (!isFreeMode && profile) {
-        await supabase
-          .from("profiles")
-          .update({ balance: profile.balance })
-          .eq("user_id", user_id);
-      }
-
-      const errorText = await response.text();
-      console.error("[forum-ai-helper] Timeweb API error:", response.status, errorText);
-      throw new Error("Ошибка API — попробуйте позже");
-    }
+    if (!response.ok) throw new Error("Ошибка текстовой модели. Попробуйте позже");
 
     const result = await response.json();
     const generatedContent = result.choices?.[0]?.message?.content;
+    if (typeof generatedContent !== "string" || !generatedContent.trim()) throw new Error("Не удалось обработать текст");
 
-    if (!generatedContent) {
-      if (!isFreeMode && profile) {
-        await supabase
-          .from("profiles")
-          .update({ balance: profile.balance })
-          .eq("user_id", user_id);
-      }
-      throw new Error("Не удалось обработать текст");
+    const paymentError = await paySiteText(supabase, user_id, serviceName, price);
+    if (paymentError) {
+      return new Response(JSON.stringify({ error: paymentError.error }), {
+        status: paymentError.status, headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
     }
 
     if (mode === "auto_tags") {

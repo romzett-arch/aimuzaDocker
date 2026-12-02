@@ -4,6 +4,7 @@ import { pool } from '../db.js';
 import { requireAuth, requireServiceRole } from '../middleware/auth.js';
 import { distributionCoverResolution, formatDistributionCover, isPaidReleaseCover, loadPaidReleaseCover } from '../services/distribution-cover.js';
 import { loadTrackCover } from '../services/release-cover-source.js';
+import { routerImageFailure } from '../services/router-image-errors.js';
 import {
   completeImage, failImage, getGeneratedImage, getImageJob, imageGallery, imageHistory, reserveImage,
 } from '../services/image-generation.js';
@@ -15,6 +16,8 @@ const uuid = /^[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}$/i;
 const isUuid = (value) => typeof value === 'string' && uuid.test(value);
 const maxReferenceBytes = 5 * 1024 * 1024;
 const maxOutputBytes = 16 * 1024 * 1024;
+const providerLimitCooldownMs = 60_000;
+let providerLimitRetryAt = 0;
 
 function imageType(bytes) {
   if (bytes.subarray(0, 8).equals(Buffer.from('89504e470d0a1a0a', 'hex'))) return 'image/png';
@@ -127,12 +130,10 @@ async function requestImage({ prompt, ratio, resolution, reference }, apiKey) {
     redirect: 'error',
     signal: AbortSignal.timeout(110_000),
   });
-  if (!response.ok) {
-    await response.body?.cancel();
-    throw new Error(`RouterAI HTTP ${response.status}`);
-  }
-  const { data } = await response.json();
-  const encoded = data?.[0]?.b64_json;
+  const payload = await response.json().catch(() => null);
+  const failure = routerImageFailure(response.status, payload);
+  if (failure) return { failure };
+  const encoded = payload?.data?.[0]?.b64_json;
   if (typeof encoded !== 'string' || encoded.length > Math.ceil(maxOutputBytes / 3) * 4) {
     throw new Error('Invalid RouterAI response');
   }
@@ -189,6 +190,11 @@ router.post('/generate-image', requireAuth, async (req, res, next) => {
     }
     const apiKey = process.env.ROUTERAI_IMAGE_API_KEY?.trim();
     if (!apiKey) return res.json({ problem: 'UNAVAILABLE' });
+    if (Date.now() < providerLimitRetryAt) {
+      // Preserve idempotent retrieval when a client retries a previous job ID.
+      const job = await getImageJob(userId, input.id);
+      return res.json(job ? { job } : { problem: 'PROVIDER_LIMIT_REACHED' });
+    }
 
     if (input.releaseTrackId !== undefined) {
       if (!isUuid(input.releaseTrackId) || input.resolution !== distributionCoverResolution ||
@@ -225,7 +231,15 @@ router.post('/generate-image', requireAuth, async (req, res, next) => {
 
     try {
       const resolution = isDistributionCover ? '2K' : input.resolution;
-      const { bytes, type } = await requestImage({ prompt, ratio, resolution, reference }, apiKey);
+      const { bytes, type, failure } = await requestImage({ prompt, ratio, resolution, reference }, apiKey);
+      if (failure) {
+        if (failure.problem === 'PROVIDER_LIMIT_REACHED') {
+          providerLimitRetryAt = Date.now() + providerLimitCooldownMs;
+        }
+        console.warn('[image generation]', job.id, failure.detail);
+        await failImage(userId, job.id);
+        return res.json({ problem: failure.problem });
+      }
       const image = isDistributionCover ? await formatDistributionCover(bytes) : bytes;
       if (image.length > maxOutputBytes) throw new Error('Generated image exceeds size limit');
       const completed = await completeImage(userId, job.id, image, isDistributionCover ? 'image/jpeg' : type);

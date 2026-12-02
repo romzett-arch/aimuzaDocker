@@ -1,4 +1,4 @@
-import { loggedTimewebFetch } from "../_shared/timeweb-audit.ts";
+import { resolveSiteTextModel, siteTextFetch } from "../_shared/site-text-model.ts";
 /**
  * B4: AI-шаблоны ответов для тикетов поддержки
  * Генерирует предложение ответа по контексту тикета через Qwen 3.5 Flash
@@ -11,8 +11,6 @@ const corsHeaders = {
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
 };
 
-const TIMEWEB_AGENT_ACCESS_ID =
-  Deno.env.get("TIMEWEB_AGENT_ID") || "df42cd86-5e91-459e-a95a-a7befb625292";
 
 serve(async (req: Request) => {
   if (req.method === "OPTIONS") {
@@ -65,10 +63,10 @@ serve(async (req: Request) => {
       );
     }
 
-    const TIMEWEB_TOKEN = Deno.env.get("TIMEWEB_AGENT_TOKEN");
-    if (!TIMEWEB_TOKEN) {
+    const connection = await resolveSiteTextModel();
+    if (!connection) {
       return new Response(
-        JSON.stringify({ error: "TIMEWEB_AGENT_TOKEN not configured" }),
+        JSON.stringify({ error: "Текстовая модель сайта не подключена" }),
         { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } }
       );
     }
@@ -87,22 +85,13 @@ serve(async (req: Request) => {
 
     const userPrompt = `Тема обращения: ${subject}\n\nПереписка:\n${threadText}\n\nПредложи ответ:`;
 
-    const apiUrl = `https://agent.timeweb.cloud/api/v1/cloud-ai/agents/${TIMEWEB_AGENT_ACCESS_ID}/v1/chat/completions`;
-    const response = await loggedTimewebFetch({ source: "support-suggest-reply", action: "suggest_support_reply", reason: "Сотрудник запросил вариант ответа пользователю" }, apiUrl, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${TIMEWEB_TOKEN}`,
-      },
-      body: JSON.stringify({
-        model: "qwen3.5-flash",
-        messages: [
-          { role: "system", content: systemPrompt },
-          { role: "user", content: userPrompt },
-        ],
-        temperature: 0.5,
-        max_tokens: 400,
-      }),
+    const response = await siteTextFetch(connection, { source: "support-suggest-reply", action: "suggest_support_reply", reason: "Сотрудник запросил вариант ответа пользователю" }, {
+      messages: [
+        { role: "system", content: systemPrompt },
+        { role: "user", content: userPrompt },
+      ],
+      temperature: 0.5,
+      max_tokens: 400,
     });
 
     if (!response.ok) {
