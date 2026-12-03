@@ -6,7 +6,7 @@ import { needsNickname, normalizeNickname } from '../security/profile-onboarding
 export function registerProfileOnboarding(router, database = pool) {
   const limiter = rateLimit({ windowMs: 15 * 60000, limit: 40 });
   const read = async (client, id, lock = false) => (await client.query(`
-    SELECT u.raw_user_meta_data, p.username FROM auth.users u
+    SELECT u.raw_user_meta_data, p.username, p.onboarding_completed FROM auth.users u
     JOIN public.profiles p ON p.user_id=u.id
     WHERE u.id=$1 AND NOT (u.raw_user_meta_data ? 'deleted_at')
     ${lock ? 'FOR UPDATE OF u,p' : ''}`, [id])).rows[0];
@@ -15,7 +15,21 @@ export function registerProfileOnboarding(router, database = pool) {
     try {
       const row = await read(database, req.user.id);
       if (!row) return res.status(404).json({ error: 'Профиль не найден' });
-      res.json({ required: needsNickname(row.raw_user_meta_data, row.username) });
+      res.json({ required: needsNickname(row.raw_user_meta_data, row.username), welcomeCompleted: row.onboarding_completed === true });
+    } catch (error) { next(error); }
+  });
+  router.post('/profile-onboarding/welcome', requireAuth, limiter, async (req, res, next) => {
+    res.set('Cache-Control', 'no-store');
+    if (req.user.role !== 'authenticated' || req.user.session_origin === 'impersonation') {
+      return res.status(403).json({ error: 'Действие доступно только для своего профиля' });
+    }
+    try {
+      const { rowCount } = await database.query(
+        'UPDATE public.profiles SET onboarding_completed=TRUE WHERE user_id=$1',
+        [req.user.id],
+      );
+      if (!rowCount) return res.status(404).json({ error: 'Профиль не найден' });
+      return res.json({ welcomeCompleted: true });
     } catch (error) { next(error); }
   });
   router.post('/profile-onboarding', requireAuth, limiter, async (req, res, next) => {

@@ -12,27 +12,30 @@ const transaction = { query: (sql, params) => ['BEGIN','COMMIT','ROLLBACK'].incl
 const app = express();
 app.use(express.json());
 let owner;
-app.use((req, _res, next) => { if (owner) req.user = { id: owner, role: 'authenticated' }; next(); });
+let sessionOrigin = 'direct';
+app.use((req, _res, next) => { if (owner) req.user = { id: owner, role: 'authenticated', session_origin: sessionOrigin }; next(); });
 registerProfileOnboarding(app, { query: transaction.query, connect: async () => transaction });
 const server = app.listen(0, '127.0.0.1');
 await new Promise(resolve => server.once('listening', resolve));
 const base = 'http://127.0.0.1:' + server.address().port + '/profile-onboarding';
 const post = username => fetch(base, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username }) });
+const completeWelcome = userId => fetch(base + '/welcome', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ user_id: userId }) });
 let checks = 0;
 try {
   assert.equal((await fetch(base)).status, 401); checks++;
   assert.equal((await post('Artist')).status, 401); checks++;
+  assert.equal((await completeWelcome()).status, 401); checks++;
   const suffix = Date.now().toString();
   const first = await resolveVkUser(connection, { consent: true, profile: { subject: suffix, email: `vk-nickname-${suffix}@example.invalid`, name: 'Provider name' } });
   const second = await resolveYandexUser(connection, { consent: true, profile: { subject: suffix, email: `ya-nickname-${suffix}@example.invalid`, name: 'Provider name' } });
   for (const user of [first, second]) {
     owner = user.id;
-    assert.deepEqual(await (await fetch(base)).json(), { required: true }); checks++;
+    assert.deepEqual(await (await fetch(base)).json(), { required: true, welcomeCompleted: false }); checks++;
     const before = (await connection.query('SELECT balance FROM public.profiles WHERE user_id=$1', [owner])).rows[0].balance;
     assert.equal((await post('<invalid>')).status, 422); checks++;
     const nickname = (user.id === first.id ? 'Артист ' : 'Другой ') + suffix;
     assert.equal((await post(nickname)).status, 200); checks++;
-    assert.deepEqual(await (await fetch(base)).json(), { required: false }); checks++;
+    assert.deepEqual(await (await fetch(base)).json(), { required: false, welcomeCompleted: false }); checks++;
     const row = (await connection.query('SELECT p.username,p.display_name,p.balance,u.raw_user_meta_data FROM public.profiles p JOIN auth.users u ON u.id=p.user_id WHERE u.id=$1', [owner])).rows[0];
     assert.equal(row.username, nickname); checks++;
     assert.equal(row.display_name, nickname); checks++;
@@ -42,6 +45,17 @@ try {
     assert.equal((await post('Overwrite')).status, 200); checks++;
     assert.equal((await connection.query('SELECT username FROM public.profiles WHERE user_id=$1', [owner])).rows[0].username, nickname); checks++;
   }
+  owner = first.id;
+  sessionOrigin = 'impersonation';
+  assert.equal((await completeWelcome(second.id)).status, 403); checks++;
+  assert.equal((await (await fetch(base)).json()).welcomeCompleted, false); checks++;
+  sessionOrigin = 'vkid';
+  assert.equal((await completeWelcome(second.id)).status, 200); checks++;
+  assert.equal((await completeWelcome(second.id)).status, 200); checks++;
+  assert.equal((await (await fetch(base)).json()).welcomeCompleted, true); checks++;
+  owner = second.id;
+  assert.equal((await (await fetch(base)).json()).welcomeCompleted, false); checks++;
+
   // Recreate the exact legacy state of an already registered Yandex account.
   owner = second.id;
   const legacy = 'ya_' + 'x'.repeat(24);
