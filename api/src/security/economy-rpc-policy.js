@@ -52,7 +52,7 @@ function roleOf(user) {
   return String(user?.app_role || '').toLowerCase();
 }
 
-export function isEconomyRpcAdmin(user) {
+function isEconomyRpcAdmin(user) {
   return user?.role === 'service_role'
     || ['admin', 'super_admin', 'superadmin'].includes(roleOf(user));
 }

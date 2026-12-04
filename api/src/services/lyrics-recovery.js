@@ -1,7 +1,7 @@
 import { pool } from '../db.js';
 
 let running = false;
-export async function recoverPendingLyrics() {
+async function recoverPendingLyrics() {
   if (running || !process.env.DENO_FUNCTIONS_URL) return;
   running = true;
   try {

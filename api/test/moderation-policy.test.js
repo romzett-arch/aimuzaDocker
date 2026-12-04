@@ -1,11 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { assertModerationRpcAccess } from '../src/security/moderation-rpc-policy.js';
-import {
-  assertMusicMutationAccess,
-  filterMusicMutationColumns,
-  getMusicReadScope,
-} from '../src/security/music-rest-policy.js';
+import { getMusicReadScope } from '../src/security/music-rest-read-policy.js';
+import { assertMusicMutationAccess, filterMusicMutationColumns } from '../src/security/music-rest-write-policy.js';
 
 const user = { id: 'user-1', role: 'authenticated', app_role: 'user' };
 const moderator = { id: 'moderator-1', role: 'authenticated', app_role: 'moderator', permissions: ['moderation'] };

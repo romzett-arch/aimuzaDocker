@@ -5,14 +5,14 @@ const INTERNAL = new Set(['email_verifications', 'schema_migration_history']);
 const SERVER_WRITES = new Set(['payments','balance_transactions','track_addons','audio_separations','generation_logs','generation_queue','release_packages','lyrics_deposits','track_deposits','seller_earnings','user_subscriptions']);
 const PRIVATE = new Set([...SERVER_WRITES,'notifications','generated_lyrics','personas','user_listened_tracks','user_prompts','payout_requests']);
 const STAFF = new Set(['api_keys','ai_provider_settings','email_templates','error_logs','performance_alerts','maintenance_whitelist','feed_config','seo_ai_config','seo_bot_visits','song_idea_sources','song_idea_admin_stats','distribution_logs','impersonation_action_logs']);
-export const PUBLIC_SETTING_KEYS = ['generation_price','max_lyrics_length','max_prompt_length','min_topup_amount','max_topup_amount','commission_percent','deposit_price','site_name','site_description','maintenance_enabled','cover_generation_price','platform_commission_percent','label_commission_percent','subscriber_discount_percent','forum_voting_category_id','price_per_image'];
+const PUBLIC_SETTING_KEYS = ['generation_price','max_lyrics_length','max_prompt_length','min_topup_amount','max_topup_amount','commission_percent','deposit_price','site_name','site_description','maintenance_enabled','cover_generation_price','platform_commission_percent','label_commission_percent','subscriber_discount_percent','forum_voting_category_id','price_per_image'];
 const PUBLIC_SERVICE_COLUMNS=new Set(['id','name','name_ru','description','description_ru','price_rub','price_aipci','is_active','sort_order','category','icon','created_at','updated_at']);
 const PRIVATE_MESSAGE_TABLES = new Set(['messages','conversations','conversation_participants','message_reactions']);
 const PUBLIC_PROFILE_COLUMNS = new Set(['id','user_id','username','display_name','avatar_url','bio','created_at','role','is_verified','verification_type','followers_count']);
 const FORUM_AUTHOR_VIEW = 'forum_author_profiles';
 const FORUM_AUTHOR_COLUMNS = new Set(['user_id', 'username', 'avatar_url']);
 export function isCoreAdmin(user) { return user?.role === 'service_role' || ['admin','super_admin','superadmin'].includes(user?.app_role); }
-export function accessError(status=403, message='Access denied') {
+function accessError(status=403, message='Access denied') {
   return Object.assign(new Error(message), {status,code:'REST_ACCESS_DENIED'});
 }
 function assertPublicFilters(query,allowed) {

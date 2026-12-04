@@ -6,7 +6,7 @@ export function isPasswordGrantRequest(req) {
   return grantType === 'password';
 }
 
-export function getNormalizedLoginEmail(req) {
+function getNormalizedLoginEmail(req) {
   const email = req.body?.email;
   return typeof email === 'string' ? email.trim().toLowerCase() : '';
 }

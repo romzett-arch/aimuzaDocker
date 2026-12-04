@@ -79,7 +79,7 @@ async function settle(db, job, result) {
   }
 }
 
-export async function processVoiceProfiles(db = pool, provider = voiceProvider) {
+async function processVoiceProfiles(db = pool, provider = voiceProvider) {
   await db.query('DELETE FROM public.voice_profile_recordings WHERE expires_at <= now()');
   await db.query(`
     UPDATE public.voice_profiles SET status = 'failed', updated_at = now(), phrase = NULL,

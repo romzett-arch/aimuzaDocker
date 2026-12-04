@@ -36,11 +36,11 @@ function requireAuthenticated(user) {
   }
 }
 
-export function isEventsTable(table) {
+function isEventsTable(table) {
   return EVENT_TABLES.has(table);
 }
 
-export function isEventsAdmin(user) {
+function isEventsAdmin(user) {
   if (user?.role === 'service_role') return true;
   const role = String(user?.app_role || '').toLowerCase();
   return role === 'admin' || role === 'super_admin' || role === 'superadmin';

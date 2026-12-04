@@ -49,6 +49,7 @@ const ALLOWED_RPC = new Set([
   'admin_get_silk_release_counts', 'admin_get_store_stats', 'admin_get_support_ticket_counts',
   'admin_list_mailing_recipients',
   'admin_manually_confirm_email',
+  'admin_otp_take_attempt', 'admin_otp_consume',
   'super_admin_assign_user_tariff', 'super_admin_revoke_user_tariff',
   'admin_get_all_promotions', 'admin_get_deal_blockchain_info', 'admin_get_deal_content',
   'admin_grant_user_income',
@@ -147,6 +148,8 @@ const SERVICE_ROLE_ONLY_RPC = new Set([
   'claim_audio_master_jobs',
   // Принимает id любого пользователя — вызывает только forum-automod сервисным ключом.
   'forum_check_rate_limit',
+  // Одноразовые коды администратора: забирают попытку и тратят код — вызывает только Deno сервисным ключом.
+  'admin_otp_take_attempt', 'admin_otp_consume',
   ...ECONOMY_SERVICE_ROLE_ONLY_RPC,
 ]);
 

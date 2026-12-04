@@ -8,7 +8,7 @@ const roots = {
 };
 const WAV_COLUMNS = ['wav_url', 'master_audio_url', 'normalized_audio_url'];
 
-export async function loadReferences(client) {
+async function loadReferences(client) {
   const { rows } = await client.query('SELECT * FROM public.media_live_references()');
   rows.push(...(await client.query("SELECT 'distribution_requests' AS table_name,id::text AS row_id,track_id::text,metadata AS payload FROM distribution_requests WHERE status NOT IN ('rejected','cancelled','failed')")).rows);
   // Terminal master jobs are historical provenance, not active consumers of source audio.

@@ -1,7 +1,8 @@
 import { httpError, isMusicAdmin, isMusicTable, isTrackStaff, requireAuthenticated } from './music-rest-access.js';
 import { ADMIN_RELEASE_DELETE_FILTER, USER_RELEASE_PROTECTED_COLUMNS } from './silk-release-rest-policy.js';
 
-export const TRACK_DELETE_PROTECTED_MESSAGE = 'Сначала отмените дистрибуцию / связь с релизом и снимите метку «В релиз»';
+// Текст тот же, что поднимает триггер базы (P0001): по нему ошибка удаления получает статус 409.
+const TRACK_DELETE_PROTECTED_MESSAGE = 'Сначала отмените дистрибуцию / связь с релизом и снимите метку «В релиз»';
 
 export function markTrackDeleteError(error) {
   if (error?.code === 'P0001' && error.message === TRACK_DELETE_PROTECTED_MESSAGE) error.status = 409;

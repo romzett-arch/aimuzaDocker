@@ -1,5 +1,6 @@
 import { createClient, type SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2";
-import { pinFailureResponse, verifyAdminPin } from "../_shared/admin-pin.ts";
+import { pinFailureResponse } from "../_shared/admin-pin.ts";
+import { verifyAdminProof } from "../_shared/admin-otp.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -95,14 +96,7 @@ Deno.serve(async (req) => {
     }
 
     const body = await req.json();
-    const { pin, target_user_id, new_password } = body;
-
-    if (!pin || typeof pin !== "string" || pin.length !== 6) {
-      return new Response(JSON.stringify({ error: "Требуется 6-значный PIN-код" }), {
-        status: 400,
-        headers: { ...corsHeaders, "Content-Type": "application/json" },
-      });
-    }
+    const { otp, pin, target_user_id, new_password } = body;
 
     if (!target_user_id || typeof target_user_id !== "string") {
       return new Response(JSON.stringify({ error: "target_user_id обязателен" }), {
@@ -118,8 +112,11 @@ Deno.serve(async (req) => {
       });
     }
 
-    const pinCheck = await verifyAdminPin(adminClient, adminUserId, pin, "admin_password_change_pin_failed");
-    if (!pinCheck.ok) return pinFailureResponse(pinCheck, corsHeaders);
+    // Код из MAX выпускается для смены пароля конкретному пользователю: на другом он не сработает.
+    const proofCheck = await verifyAdminProof(adminClient, adminUserId, { otp, pin }, "admin-change-user-password", {
+      actionType: "admin_password_change_pin_failed", subject: target_user_id,
+    });
+    if (!proofCheck.ok) return pinFailureResponse(proofCheck, corsHeaders);
 
     const { data: targetUser, error: targetError } = await adminClient.auth.admin.getUserById(target_user_id);
     if (targetError || !targetUser?.user) {

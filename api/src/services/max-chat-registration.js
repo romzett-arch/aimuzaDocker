@@ -2,7 +2,7 @@ import bcrypt from 'bcryptjs';
 import { pool } from '../db.js';
 import { PASSWORD_POLICY_MESSAGE, validatePassword } from '../security/password.js';
 import { normalizeNickname } from '../security/profile-onboarding.js';
-import { readSessionVersion } from '../security/session-version.js';
+import { readPasswordVersion, readSessionVersion } from '../security/session-version.js';
 import { consumeEmailCode, issueEmailCode, sendWelcomeEmail } from './auth-mailer.js';
 
 const BCRYPT_ROUNDS = 12;
@@ -10,8 +10,6 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 const CODE_RE = /^[A-Z0-9]{6}$/;
 // Куда вводить код в письме, когда регистрацию завершают в чате MAX.
 const MAX_INSTRUCTION = 'Пришли этот код боту AIMUZA в MAX личным сообщением:';
-
-export const passwordPolicyMessage = PASSWORD_POLICY_MESSAGE;
 
 // Шаг 1 мастера привязки: по почте решает — вход существующим аккаунтом или создание нового.
 export async function startMaxAuth(maxId, rawEmail) {
@@ -125,11 +123,14 @@ export async function verifyMaxAuth(maxId, { email: rawEmail, code }) {
     if (signupCompletion) {
       await db.query('UPDATE auth.users SET email_confirmed_at=COALESCE(email_confirmed_at,now()),updated_at=now() WHERE id=$1', [user.id]);
     }
+    // session_version заполняется для отката к прежней версии шлюза; действительность привязки
+    // определяет credential_version — счётчик пароля на момент привязки.
     await db.query(
-      `INSERT INTO public.max_chat_accounts(max_id,user_id,session_version,active)
-       VALUES($1,$2,$3,true)
+      `INSERT INTO public.max_chat_accounts(max_id,user_id,session_version,credential_version,active)
+       VALUES($1,$2,$3,$4,true)
        ON CONFLICT(max_id) DO UPDATE SET user_id=EXCLUDED.user_id,
-         session_version=EXCLUDED.session_version, active=true`, [String(maxId), user.id, readSessionVersion(user)],
+         session_version=EXCLUDED.session_version, credential_version=EXCLUDED.credential_version, active=true`,
+      [String(maxId), user.id, readSessionVersion(user), readPasswordVersion(user)],
     );
     await db.query('COMMIT');
     if (signupCompletion) {

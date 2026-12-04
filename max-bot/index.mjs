@@ -5,6 +5,7 @@ import { createAimuzaClient } from "./aimuza.mjs";
 import { createChatHandler } from "./chat.mjs";
 import { startChatWorkers } from "./chat-jobs.mjs";
 import { createBroadcastService, startBroadcastWorker } from "./broadcast.mjs";
+import { createNotifyService } from "./notify.mjs";
 
 const token = process.env.MAX_BOT_TOKEN?.trim();
 const secret = process.env.MAX_WEBHOOK_SECRET?.trim();
@@ -22,6 +23,7 @@ const store = createChatStore(process.env.MAX_BOT_DB ?? ":memory:");
 const api = createAimuzaClient(origin,internal);
 const max = createMaxClient(token);
 const broadcast = createBroadcastService({ store: store.broadcasts, max });
+const notify = createNotifyService({ max });
 const chat = createChatHandler({store,api,max,appUrl});
 const handle = event => event.type === "broadcast_group" ? broadcast.groupEvent(event) : chat(event);
 const stop = startChatWorkers({store,api,max,handle,siteUrl});
@@ -30,6 +32,6 @@ store.prune();
 const cleanup = setInterval(store.prune,86_400_000);
 cleanup.unref();
 
-const server = createWebhookServer({secret,enqueue:store.enqueue,internalSecret:internal,admin:broadcast.admin});
+const server = createWebhookServer({secret,enqueue:store.enqueue,internalSecret:internal,admin:broadcast.admin,notify});
 server.listen(3215,"0.0.0.0",()=>console.info("MAX chat bot ready on port 3215"));
 process.once("SIGTERM",()=>{stop();stopBroadcast();server.close();});

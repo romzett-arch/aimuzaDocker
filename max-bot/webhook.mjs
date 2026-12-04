@@ -56,7 +56,7 @@ async function readUpdate(request) {
   catch { return {status:400}; }
 }
 
-export function createWebhookServer({secret,enqueue,internalSecret,admin}) {
+export function createWebhookServer({secret,enqueue,internalSecret,admin,notify}) {
   const webhookKey = Buffer.from(secret);
   const adminKey = Buffer.from(internalSecret ?? "");
   return createServer({requestTimeout:15000},async (request,response)=>{
@@ -65,7 +65,10 @@ export function createWebhookServer({secret,enqueue,internalSecret,admin}) {
       return;
     }
     const webhook = request.url === "/webhooks/max";
-    const internal = admin && adminKey.length >= 32 && request.url === "/internal/admin/broadcast";
+    // Сервер командует ботом по двум адресам: рассылка по группам и личное сообщение.
+    const command = /^\/internal\/admin\/(broadcast|notify)$/.exec(request.url ?? "");
+    const handler = command && (command[1] === "notify" ? notify : admin);
+    const internal = admin && adminKey.length >= 32 && handler;
     if (request.method!=="POST" || (!webhook && !internal)) {
       response.writeHead(404).end();
       return;
@@ -84,7 +87,7 @@ export function createWebhookServer({secret,enqueue,internalSecret,admin}) {
         return;
       }
       if (internal) {
-        const [code, result] = await admin(data);
+        const [code, result] = await handler(data);
         response.writeHead(code, { "Content-Type": "application/json", "Cache-Control": "no-store" })
           .end(JSON.stringify(result));
         return;

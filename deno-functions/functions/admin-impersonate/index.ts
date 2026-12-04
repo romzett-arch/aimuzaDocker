@@ -1,7 +1,7 @@
 import { corsHeaders } from "./constants.ts";
 import { authorizeSuperAdmin } from "./authorization.ts";
 import { handleImpersonationAction } from "./handle-action.ts";
-import { checkImpersonationPin } from "./pin-policy.ts";
+import { checkImpersonationProof } from "./pin-policy.ts";
 import { startImpersonationSession } from "./start-session.ts";
 
 Deno.serve(async (req) => {
@@ -24,10 +24,10 @@ Deno.serve(async (req) => {
     const { adminClient, adminUserId } = authorization;
 
     const body = await req.json();
-    const { pin, target_user_id, action, payload } = body;
+    const { otp, pin, target_user_id, action, payload } = body;
 
-    const pinError = await checkImpersonationPin(adminClient, adminUserId, { pin, target_user_id, action });
-    if (pinError) return pinError;
+    const proofError = await checkImpersonationProof(adminClient, adminUserId, { otp, pin, target_user_id, action });
+    if (proofError) return proofError;
 
     if (!target_user_id) {
       return new Response(

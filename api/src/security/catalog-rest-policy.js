@@ -23,7 +23,7 @@ function httpError(status, message, code) {
   return error;
 }
 
-export function isCatalogAdmin(user) {
+function isCatalogAdmin(user) {
   if (user?.role === 'service_role') return true;
   const role = String(user?.app_role || '').toLowerCase();
   return role === 'admin' || role === 'super_admin' || role === 'superadmin';

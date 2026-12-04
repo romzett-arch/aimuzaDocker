@@ -24,7 +24,7 @@ export function date(value, optional=false) {
 export function revision(row, expected) {
   if (!Number.isInteger(expected) || row.revision!==expected) throw fail(409,'Документ изменён. Обновите страницу и повторите действие.','LEGAL_REVISION_CONFLICT');
 }
-export function direct(user) {
+function direct(user) {
   if (!user?.id || user.role==='service_role') throw fail(401,'Войдите в свой аккаунт');
   if (user.session_origin!=='direct') throw fail(403,'Для кабинета юриста войдите в свой аккаунт заново. Вход от имени пользователя недоступен.','LEGAL_DIRECT_SESSION_REQUIRED');
 }

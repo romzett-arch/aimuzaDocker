@@ -1,7 +1,7 @@
 import sharp from 'sharp';
 import { ORG, choice, fail, text, uuid } from './core.js';
 
-export const requisiteLabels = {
+const requisiteLabels = {
   person_name:'ФИО', inn:'ИНН', registration_number:'ОГРН / ОГРНИП', kpp:'КПП',
   legal_address:'Юридический адрес', postal_address:'Почтовый адрес', bank:'Банк',
   account:'Расчётный счёт', correspondent_account:'Корреспондентский счёт', bik:'БИК',

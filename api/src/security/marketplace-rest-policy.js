@@ -44,11 +44,11 @@ function httpError(status, message, code) {
   return error;
 }
 
-export function isMarketplaceTable(table) {
+function isMarketplaceTable(table) {
   return MARKETPLACE_TABLES.has(table);
 }
 
-export function isMarketplaceAdmin(user) {
+function isMarketplaceAdmin(user) {
   if (user?.role === 'service_role') return true;
   const role = String(user?.app_role || '').toLowerCase();
   return role === 'admin' || role === 'super_admin' || role === 'superadmin';

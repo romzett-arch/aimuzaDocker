@@ -125,7 +125,7 @@ export const title = value => {
 // Пользовательский текст в markdown-сообщении — цитатой, чтобы не ломал разметку.
 export const quote = text => String(text).split("\n").map(line => `> ${line.slice(0, 200)}`).join("\n");
 
-export function keyboard(rows) {
+function keyboard(rows) {
   return {
     type: "inline_keyboard",
     payload: { buttons: rows.map(row => row.map(item => typeof item === "string" ? { type: "message", text: item } : item)) },

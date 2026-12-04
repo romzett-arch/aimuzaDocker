@@ -24,7 +24,7 @@ function mediaOrigin() {
   return null;
 }
 
-export function voiceRecordingUrl(profileId, kind, attempt) {
+function voiceRecordingUrl(profileId, kind, attempt) {
   const ticket = jwt.sign({ kind, attempt }, process.env.JWT_SECRET, {
     audience, subject: profileId, algorithm: 'HS256', expiresIn: '2h',
   });

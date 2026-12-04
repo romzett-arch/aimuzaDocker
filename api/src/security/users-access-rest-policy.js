@@ -38,7 +38,7 @@ export function isUsersAccessTable(table) {
   return USER_ACCESS_TABLES.has(table);
 }
 
-export function isUsersAccessAdmin(user) {
+function isUsersAccessAdmin(user) {
   if (user?.role === 'service_role') return true;
   const role = String(user?.app_role || '').toLowerCase();
   return role === 'admin' || role === 'super_admin' || role === 'superadmin';

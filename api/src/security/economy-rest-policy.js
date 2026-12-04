@@ -56,11 +56,11 @@ function requireAuthenticated(user) {
   }
 }
 
-export function isEconomyTable(table) {
+function isEconomyTable(table) {
   return ECONOMY_TABLES.has(table);
 }
 
-export function isEconomyAdmin(user) {
+function isEconomyAdmin(user) {
   if (user?.role === 'service_role') return true;
   const role = String(user?.app_role || '').toLowerCase();
   return role === 'admin' || role === 'super_admin' || role === 'superadmin';

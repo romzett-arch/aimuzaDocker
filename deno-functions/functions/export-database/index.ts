@@ -1,5 +1,6 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
-import { pinFailureResponse, verifyAdminPin } from "../_shared/admin-pin.ts";
+import { pinFailureResponse } from "../_shared/admin-pin.ts";
+import { verifyAdminProof } from "../_shared/admin-otp.ts";
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -56,9 +57,9 @@ Deno.serve(async (req) => {
       );
     }
 
-    // Get PIN from request body
+    // Confirmation from request body: a one-time code from MAX or the fallback PIN
     const body = await req.json().catch(() => ({}));
-    const pin = body.pin;
+    const proof = { otp: body.otp, pin: body.pin };
 
     const supabaseUrl = Deno.env.get('SUPABASE_URL')!;
     const supabaseServiceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
@@ -99,9 +100,9 @@ Deno.serve(async (req) => {
       );
     }
 
-    // Verify PIN
-    const pinCheck = await verifyAdminPin(adminClient, userId, pin, 'admin_export_pin_failed');
-    if (!pinCheck.ok) return pinFailureResponse(pinCheck, corsHeaders);
+    // Verify the confirmation
+    const proofCheck = await verifyAdminProof(adminClient, userId, proof, 'export-database', { actionType: 'admin_export_pin_failed' });
+    if (!proofCheck.ok) return pinFailureResponse(proofCheck, corsHeaders);
 
     console.log('Starting database export for super_admin:', userId);
 

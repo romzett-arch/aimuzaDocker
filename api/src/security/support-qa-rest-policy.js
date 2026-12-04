@@ -44,7 +44,7 @@ function requireAuthenticated(user) {
   }
 }
 
-export function isSupportQaTable(table) {
+function isSupportQaTable(table) {
   return SUPPORT_QA_TABLES.has(table);
 }
 
@@ -54,13 +54,13 @@ export function isSupportQaStaff(user) {
   return ['moderator', 'admin', 'super_admin', 'superadmin'].includes(role);
 }
 
-export function isSupportQaAdmin(user) {
+function isSupportQaAdmin(user) {
   if (user?.role === 'service_role') return true;
   const role = String(user?.app_role || '').toLowerCase();
   return ['admin', 'super_admin', 'superadmin'].includes(role);
 }
 
-export function isSupportQaSuperAdmin(user) {
+function isSupportQaSuperAdmin(user) {
   if (user?.role === 'service_role') return true;
   const role = String(user?.app_role || '').toLowerCase();
   return role === 'super_admin' || role === 'superadmin' || user?.is_super_admin === true;

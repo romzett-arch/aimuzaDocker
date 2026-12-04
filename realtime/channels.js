@@ -1,12 +1,12 @@
 import { publicRecord } from './security.js';
-export function matchFilter(filter, record) {
+function matchFilter(filter, record) {
   const match = filter.match(/^(\w+)=eq\.(.+)$/);
   if (!match) return true;
   const [, col, val] = match;
   return String(record[col]) === val;
 }
 
-export function encodeMessage(msg) {
+function encodeMessage(msg) {
   return JSON.stringify([
     msg.join_ref ?? null,
     msg.ref ?? null,
@@ -16,13 +16,13 @@ export function encodeMessage(msg) {
   ]);
 }
 
-export function send(ws, msg) {
+function send(ws, msg) {
   if (ws.readyState === 1) {
     ws.send(encodeMessage(msg));
   }
 }
 
-export function buildColumns(record, oldRecord) {
+function buildColumns(record, oldRecord) {
   const names = new Set([
     ...Object.keys(record || {}),
     ...Object.keys(oldRecord || {}),
@@ -31,7 +31,7 @@ export function buildColumns(record, oldRecord) {
   return Array.from(names).map((name) => ({ name, type: 'text' }));
 }
 
-export function getPresenceState(presenceState, topic) {
+function getPresenceState(presenceState, topic) {
   const state = presenceState.get(topic);
   if (!state) return {};
   const result = {};

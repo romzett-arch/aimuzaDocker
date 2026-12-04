@@ -16,12 +16,12 @@ export function sanitizeTable(name) {
   return `public."${pgName}"`;
 }
 
-export function sanitizeCol(col) {
+function sanitizeCol(col) {
   if (!/^[a-zA-Z_][a-zA-Z0-9_.]*$/.test(col)) return null;
   return `"${col}"`;
 }
 
-export function parseSingleFilter(col, value, params, paramIdx) {
+function parseSingleFilter(col, value, params, paramIdx) {
   const filters = [];
   const sc = sanitizeCol(col);
   if (!sc || typeof value !== 'string' || value.length>8192) throw Object.assign(new Error('Invalid filter'),{status:400});
@@ -107,7 +107,7 @@ export function parseSingleFilter(col, value, params, paramIdx) {
   return { filters, params, paramIdx };
 }
 
-export function parseOrFilter(value, params, paramIdx, join='OR', nesting=0) {
+function parseOrFilter(value, params, paramIdx, join='OR', nesting=0) {
   if (typeof value!=='string' || value.length>8192 || nesting>5 || !value.startsWith('(') || !value.endsWith(')')) throw Object.assign(new Error('Invalid logical filter'),{status:400});
   const inner = value.replace(/^\(|\)$/g, '');
   const conditions = [];

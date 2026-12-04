@@ -1,11 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { getMusicReadScope } from '../src/security/music-rest-read-policy.js';
 import {
   applyMusicInsertOwnership,
   assertMusicMutationAccess,
   getMusicMutationScope,
-  getMusicReadScope,
-} from '../src/security/music-rest-policy.js';
+} from '../src/security/music-rest-write-policy.js';
 
 const user = { id: 'user-1', role: 'authenticated', app_role: 'user' };
 const admin = { id: 'admin-1', role: 'authenticated', app_role: 'admin' };

@@ -30,7 +30,7 @@ function isGalleryAdmin(user) {
   return role === 'admin' || role === 'super_admin' || role === 'superadmin';
 }
 
-export function isGalleryTable(table) {
+function isGalleryTable(table) {
   return GALLERY_TABLES.has(table);
 }
 

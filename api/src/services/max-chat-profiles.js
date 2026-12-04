@@ -1,7 +1,7 @@
 import { pool } from '../db.js';
-import { readSessionVersion } from '../security/session-version.js';
+import { readPasswordVersion } from '../security/session-version.js';
 
-export async function standaloneMaxAccount(maxId, ownerId = null) {
+async function standaloneMaxAccount(maxId, ownerId = null) {
   const { rows: [account] } = await pool.query(
     `SELECT u.id, CASE WHEN u.email_confirmed_at IS NOT NULL THEN u.email END AS email, u.raw_user_meta_data
      FROM public.max_chat_profiles m JOIN auth.users u ON u.id=m.user_id
@@ -11,7 +11,7 @@ export async function standaloneMaxAccount(maxId, ownerId = null) {
   return account ? { ...account, mode: 'max' } : null;
 }
 
-export async function ensureStandaloneMaxAccount(maxId) {
+async function ensureStandaloneMaxAccount(maxId) {
   const existing = await standaloneMaxAccount(maxId);
   if (existing) return existing;
   const client = await pool.connect();
@@ -50,12 +50,13 @@ export async function ensureStandaloneMaxAccount(maxId) {
 
 export async function linkedMaxAccount(maxId, ownerId = null) {
   const { rows: [account] } = await pool.query(
-    `SELECT u.id, u.email, u.raw_user_meta_data, l.session_version AS linked_version, l.active
+    `SELECT u.id, u.email, u.raw_user_meta_data, l.credential_version AS linked_version, l.active
      FROM public.max_chat_accounts l JOIN auth.users u ON u.id=l.user_id
      WHERE l.max_id=$1 AND ($2::uuid IS NULL OR u.id=$2) AND u.email_confirmed_at IS NOT NULL
        AND NOT (u.raw_user_meta_data ? 'deleted_at')`, [maxId, ownerId],
   );
-  return account && readSessionVersion(account) === account.linked_version ? { ...account, mode: 'site' } : null;
+  // Привязка действует, пока пароль аккаунта не менялся. Выход с сайта закрывает сессии, но не её.
+  return account && readPasswordVersion(account) === account.linked_version ? { ...account, mode: 'site' } : null;
 }
 
 export async function selectMaxMode(maxId, mode) {

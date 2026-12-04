@@ -29,12 +29,12 @@ function roleOf(user) {
   return String(user?.app_role || '').toLowerCase();
 }
 
-export function isForumRpcAdmin(user) {
+function isForumRpcAdmin(user) {
   return user?.role === 'service_role'
     || ['admin', 'super_admin', 'superadmin'].includes(roleOf(user));
 }
 
-export function isForumRpcStaff(user) {
+function isForumRpcStaff(user) {
   return isForumRpcAdmin(user) || roleOf(user) === 'moderator';
 }
 

@@ -45,6 +45,7 @@ import studioRouter from './routes/studio.js';
 import legalRouter from './routes/legal.js';
 import maxChatRouter from './routes/max-chat.js';
 import maxAdminRouter from './routes/max-admin.js';
+import adminOtpRouter from './routes/admin-otp.js';
 import { startLegalWorker } from './services/legal/worker.js';
 import { authMiddleware, requireServiceRole } from './middleware/auth.js';
 import { startMediaLifecycle, runMediaLifecycle } from './services/mediaLifecycle.js';
@@ -153,7 +154,9 @@ app.use('/functions/v1/verify-email-code', rateLimit({ windowMs: 15 * 60 * 1000,
 // REST/storage rate limiters AFTER auth — so keyGenerator can use req.user.id
 const restMutationLimiter = rateLimit({ windowMs: 60 * 1000, max: 100, message: { error: 'Rate limit exceeded' }, keyGenerator: (req) => req.user?.id || req.ip });
 const restReadLimiter = rateLimit({ windowMs: 60 * 1000, max: 600, message: { error: 'Rate limit exceeded' }, keyGenerator: (req) => req.user?.id || req.ip });
-const storageLimiter = rateLimit({ windowMs: 60 * 1000, max: 10, message: { error: 'Upload rate limit exceeded' }, keyGenerator: (req) => req.user?.id || req.ip });
+const storageLimiter = rateLimit({ windowMs: 60 * 1000, max: 10, message: { error: 'Rate limit exceeded' }, keyGenerator: (req) => req.user?.id || req.ip });
+// Коды подтверждения администратора — по аккаунту: чужие запросы не закрывают администратору выпуск кода.
+const adminOtpLimiter = rateLimit({ windowMs: 60 * 1000, max: 5, message: { error: 'Too many code requests, try again later', code: 'OTP_RATE_LIMIT' }, keyGenerator: (req) => req.user?.id || req.ip });
 app.use('/rest/v1', (req, res, next) => {
   if (req.path.startsWith('/rpc/')) return next();
   ['POST','PATCH','DELETE'].includes(req.method) ? restMutationLimiter(req, res, next) : restReadLimiter(req, res, next);
@@ -161,6 +164,7 @@ app.use('/rest/v1', (req, res, next) => {
 app.use('/storage/v1/object', (req, res, next) => {
   isStorageObjectUpload(req.method, req.originalUrl) ? storageLimiter(req, res, next) : next();
 });
+app.use('/functions/v1/admin-otp', adminOtpLimiter);
 
 // Maintenance mode guard — blocks writes for non-admin users during maintenance
 app.use(maintenanceGuard);
@@ -182,6 +186,7 @@ app.use('/studio/v1', studioRouter);
 app.use('/api/legal', legalRouter);
 app.use('/api/max', maxChatRouter);
 app.use('/functions/v1', maxAdminRouter);
+app.use('/functions/v1', adminOtpRouter);    // Код подтверждения действий администратора (в Node.js, не Deno)
 app.use('/functions/v1', emailRouter);       // Email — обрабатывается в Node.js (не Deno)
 app.use('/functions/v1', imageGenerationRouter);
 app.use('/functions/v1/voice-profiles', voiceProfilesRouter);
