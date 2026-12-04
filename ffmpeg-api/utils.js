@@ -16,6 +16,12 @@ function execFileAsync(cmd, args, opts = {}) {
 
 const { downloadAudio: fetchAudio } = require('./safe-download');
 
+// A temporary input or an unfinished output is removed when it is still there. A cleanup failure
+// must not mask the operation's own result: that result is whatever ffmpeg produced.
+function removeFile(file) {
+  try { fs.unlinkSync(file); } catch { /* already gone or busy; the response does not depend on it */ }
+}
+
 function requireApiKey(API_KEY) {
   return (req, res, next) => {
     if (!API_KEY || API_KEY.length<32) return res.status(503).json({error:'Media service authentication is not configured'});
@@ -27,4 +33,4 @@ function requireApiKey(API_KEY) {
   };
 }
 
-module.exports = { execFileAsync, fetchAudio, requireApiKey };
+module.exports = { execFileAsync, fetchAudio, removeFile, requireApiKey };

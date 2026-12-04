@@ -1,6 +1,6 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
-export interface AuthResult {
+interface AuthResult {
   userId: string | null;
   isInternalCall: boolean;
 }

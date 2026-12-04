@@ -74,9 +74,10 @@ async function generatePlaylist(pool) {
     return rows.length;
   } catch (error) {
     console.error('[Playlist] Error:', error.message);
+    // Пустой плейлист — последняя попытка оставить валидный файл для эфира; ошибка уже записана в лог.
     try {
       fs.writeFileSync(PLAYLIST_PATH, '#EXTM3U\n', 'utf-8');
-    } catch (e) {}
+    } catch { /* записать не удалось — исправить это здесь уже нечем */ }
     return 0;
   }
 }

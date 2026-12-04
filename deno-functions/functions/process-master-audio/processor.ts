@@ -1,13 +1,14 @@
 import { PROCESSING_STAGES, type SupabaseClient, type FFmpegAnalysis, type FFmpegOutput } from "./types.ts";
 import { callVps, parseAnalysis } from "./vps.ts";
-import { computeFileHash, submitToOpenTimestamps } from "./blockchain.ts";
-import { generateCertificateHtml } from "../generate-gold-pack/generators.ts";
+import { runBlockchainHashStage } from "./blockchain-stage.ts";
+import { runCertificateStage } from "./certificate-stage.ts";
+import type { MasterProcessingTrack } from "./certificate-stage.ts";
 
 export async function runMasterProcessing(
   supabase: SupabaseClient,
   trackId: string,
   masterAudioUrl: string,
-  track: Omit<Parameters<typeof generateCertificateHtml>[0], 'blockchain_hash' | 'processing_completed_at'> & { user_id: string },
+  track: MasterProcessingTrack,
   corsHeaders: Record<string, string>
 ) {
   const VPS_URL = Deno.env.get("VPS_FFMPEG_URL") || "http://217.199.254.170:3001";
@@ -238,68 +239,10 @@ export async function runMasterProcessing(
   }).eq('id', trackId);
 
   await updateStage('blockchain_hash');
-  const fileHash = await computeFileHash(processedUrl);
-  let blockchainHash: string;
-  let otsProofUploaded = false;
-
-  if (fileHash) {
-    blockchainHash = `0x${fileHash}`;
-    console.log(`[process-master-audio] ✓ Real SHA-256: ${blockchainHash}`);
-    const otsProof = await submitToOpenTimestamps(fileHash);
-    if (otsProof) {
-      try {
-        const proofFileName = `gold-packs/${trackId}/proof.ots`;
-        await supabase.storage.from('tracks').upload(
-          proofFileName,
-          otsProof,
-          { upsert: true, contentType: 'application/vnd.opentimestamps.v1' }
-        );
-        otsProofUploaded = true;
-        console.log(`[process-master-audio] ✓ OTS proof uploaded to storage`);
-      } catch (e) {
-        console.error(`[process-master-audio] OTS proof upload failed:`, e);
-      }
-    }
-  } else {
-    const fallbackBytes = new TextEncoder().encode(processedUrl + Date.now().toString());
-    const fallbackBuffer = await crypto.subtle.digest('SHA-256', fallbackBytes);
-    const fallbackHex = Array.from(new Uint8Array(fallbackBuffer))
-      .map(b => b.toString(16).padStart(2, '0'))
-      .join('');
-    blockchainHash = `0xLOCAL_${fallbackHex}`;
-    console.log(`[process-master-audio] ⚠ Using fallback hash (file download failed)`);
-  }
-
-  await supabase.from('tracks').update({
-    blockchain_hash: blockchainHash,
-  }).eq('id', trackId);
+  const { blockchainHash, fileHash, otsProofUploaded } = await runBlockchainHashStage(supabase, trackId, processedUrl);
 
   await updateStage('certificate_generation');
-  const registeredAt = new Date().toISOString();
-  const certificateFileName = `gold-packs/${trackId}/certificate.html`;
-  const certificateHtml = generateCertificateHtml({
-    ...track,
-    blockchain_hash: blockchainHash,
-    processing_completed_at: registeredAt,
-  }, registeredAt);
-  const { error: certificateUploadError } = await supabase.storage
-    .from('tracks')
-    .upload(
-      certificateFileName,
-      new Blob([certificateHtml], { type: 'text/html;charset=utf-8' }),
-      { upsert: true, contentType: 'text/html;charset=utf-8' }
-    );
-
-  if (certificateUploadError) {
-    console.error('[process-master-audio] Certificate upload failed:', certificateUploadError);
-    throw new Error('certificate_generation_failed');
-  }
-
-  const certificateUrl = `${Deno.env.get('BASE_URL') || 'https://aimuza.ru'}/storage/v1/object/public/tracks/${certificateFileName}`;
-  await supabase.from('tracks').update({
-    certificate_url: certificateUrl,
-    master_audio_url: processedUrl,
-  }).eq('id', trackId);
+  const { registeredAt } = await runCertificateStage(supabase, trackId, track, blockchainHash, processedUrl);
 
   await updateStage('gold_pack_assembly');
   const supabaseUrl = Deno.env.get('SUPABASE_URL')!;

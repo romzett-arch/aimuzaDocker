@@ -170,7 +170,10 @@ if [ ! -f ".env" ]; then
     echo "   cp .env.production .env && nano .env"
     exit 1
 fi
-for key in ROBOKASSA_MERCHANT_LOGIN ROBOKASSA_PASSWORD1 ROBOKASSA_PASSWORD2; do
+# Секреты, без которых сервисы не работают. Compose требует их же через :?,
+# а эта проверка даёт понятную ошибку до обращения к Docker Hub.
+for key in JWT_SECRET SERVICE_ROLE_KEY FFMPEG_API_KEY RADIO_SKIP_SECRET \
+           ROBOKASSA_MERCHANT_LOGIN ROBOKASSA_PASSWORD1 ROBOKASSA_PASSWORD2; do
     require_env_key "$key"
 done
 echo "📥 Шаг 1: Pull свежих образов с Docker Hub..."

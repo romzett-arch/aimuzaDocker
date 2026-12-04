@@ -1,4 +1,5 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { pinFailureResponse, verifyAdminPin } from "../_shared/admin-pin.ts";
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -40,15 +41,6 @@ const TABLES_TO_EXPORT = [
   'item_purchases',
 ];
 
-// SHA-256 hash function
-async function sha256(message: string): Promise<string> {
-  const msgBuffer = new TextEncoder().encode(message);
-  const hashBuffer = await crypto.subtle.digest('SHA-256', msgBuffer);
-  const hashArray = Array.from(new Uint8Array(hashBuffer));
-  const hashHex = hashArray.map(b => b.toString(16).padStart(2, '0')).join('');
-  return hashHex;
-}
-
 Deno.serve(async (req) => {
   // Handle CORS preflight
   if (req.method === 'OPTIONS') {
@@ -67,13 +59,6 @@ Deno.serve(async (req) => {
     // Get PIN from request body
     const body = await req.json().catch(() => ({}));
     const pin = body.pin;
-
-    if (!pin || typeof pin !== 'string' || pin.length !== 6) {
-      return new Response(
-        JSON.stringify({ error: 'Требуется 6-значный PIN-код' }),
-        { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-      );
-    }
 
     const supabaseUrl = Deno.env.get('SUPABASE_URL')!;
     const supabaseServiceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
@@ -94,7 +79,7 @@ Deno.serve(async (req) => {
       );
     }
 
-    const userId = claims.claims.sub;
+    const userId = claims.claims.sub as string;
 
     // Use service role for checking role and PIN
     const adminClient = createClient(supabaseUrl, supabaseServiceKey);
@@ -115,28 +100,8 @@ Deno.serve(async (req) => {
     }
 
     // Verify PIN
-    const { data: pinSetting } = await adminClient
-      .from('settings')
-      .select('value')
-      .eq('key', 'backup_pin_hash')
-      .single();
-
-    if (!pinSetting?.value) {
-      return new Response(
-        JSON.stringify({ error: 'PIN-код не настроен' }),
-        { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-      );
-    }
-
-    const pinHash = await sha256(pin);
-    
-    if (pinHash !== pinSetting.value) {
-      console.log('Invalid PIN attempt by super_admin:', userId);
-      return new Response(
-        JSON.stringify({ error: 'Неверный PIN-код' }),
-        { status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-      );
-    }
+    const pinCheck = await verifyAdminPin(adminClient, userId, pin, 'admin_export_pin_failed');
+    if (!pinCheck.ok) return pinFailureResponse(pinCheck, corsHeaders);
 
     console.log('Starting database export for super_admin:', userId);
 

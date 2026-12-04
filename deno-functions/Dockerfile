@@ -18,9 +18,13 @@ COPY . .
 # Сервер импортирует std и Supabase до открытия порта. Кэшируем этот граф при
 # сборке, чтобы запуск контейнера не зависел от доступа прод-сервера к deno.land.
 RUN deno cache --frozen --lock=deno.lock --import-map=import_map.json server.ts functions/*/index.ts
-RUN deno check --cached-only --frozen --lock=deno.lock --import-map=import_map.json server.ts \
+# Часть типов с esm.sh докачивается только при проверке типов, а соединение до CDN иногда
+# обрывается посреди запроса — поэтому несколько попыток одной и той же проверки.
+RUN attempt=1; until deno check --cached-only --frozen --lock=deno.lock --import-map=import_map.json server.ts \
     functions/suno-generate/index.ts functions/generate-release-package/index.ts \
-    functions/lyrics-deposit/index.ts functions/track-deposit/index.ts functions/yookassa-callback/index.ts
+    functions/lyrics-deposit/index.ts functions/track-deposit/index.ts functions/yookassa-callback/index.ts; do \
+    [ "$attempt" -ge 5 ] && exit 1; attempt=$((attempt + 1)); sleep 20; \
+  done
 
 FROM gcr.io/distroless/cc-debian13:nonroot@sha256:3ee00291cf386ec52a552e6a858d555debd74776eb4bfa53fa3df2cd6677515e
 COPY --from=cached /usr/bin/deno /usr/bin/deno

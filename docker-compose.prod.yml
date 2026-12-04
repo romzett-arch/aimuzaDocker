@@ -25,11 +25,11 @@ services:
     environment:
       POSTGRES_DB: ${DB_NAME:-aimuza}
       POSTGRES_USER: ${DB_USER:-aimuza}
-      POSTGRES_PASSWORD: ${DB_PASSWORD}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD must be set}
     volumes:
       - pg_data:/var/lib/postgresql/data
       - type: bind
-        source: ./db-baseline/20261201120000
+        source: ./db-baseline/20261203163000
         target: /docker-entrypoint-initdb.d
         read_only: true
         bind:
@@ -66,7 +66,7 @@ services:
       DB_PORT: 5432
       DB_NAME: ${DB_NAME:-aimuza}
       DB_USER: ${DB_USER:-aimuza}
-      DB_PASSWORD: ${DB_PASSWORD}
+      DB_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD must be set}
       API_PORT: 3000
       VKID_ENABLED: "${VKID_ENABLED:-true}"
       VKID_WEB_CLIENT_ID: "54873671"
@@ -118,12 +118,12 @@ services:
       DB_PORT: 5432
       DENO_PORT: 8081
       SUPABASE_URL: http://api:3000
-      SUPABASE_ANON_KEY: ${ANON_KEY:-placeholder}
-      SUPABASE_SERVICE_ROLE_KEY: ${SERVICE_ROLE_KEY}
+      SUPABASE_ANON_KEY: ${ANON_KEY:?ANON_KEY must be set}
+      SUPABASE_SERVICE_ROLE_KEY: ${SERVICE_ROLE_KEY:?SERVICE_ROLE_KEY must be set}
       VPS_FFMPEG_URL: http://ffmpeg-api:3001
       FFMPEG_API_URL: http://ffmpeg-api:3001
       FFMPEG_PUBLIC_URL: ${BASE_URL:-https://aimuza.ru}/api/ffmpeg
-      FFMPEG_API_SECRET: ${FFMPEG_API_KEY:-}
+      FFMPEG_API_SECRET: ${FFMPEG_API_KEY:?FFMPEG_API_KEY must be set}
       AUDIO_MASTER_CONCURRENCY: ${AUDIO_MASTER_CONCURRENCY:-4}
       AUDIO_MASTER_MAX_ATTEMPTS: ${AUDIO_MASTER_MAX_ATTEMPTS:-8}
       AUDIO_MASTER_LEASE_SECONDS: ${AUDIO_MASTER_LEASE_SECONDS:-600}
@@ -186,7 +186,7 @@ services:
     environment:
       PORT: 3001
       HOST: 0.0.0.0
-      FFMPEG_API_KEY: ${FFMPEG_API_KEY:-}
+      FFMPEG_API_KEY: ${FFMPEG_API_KEY:?FFMPEG_API_KEY must be set}
       MEDIA_ALLOWED_ORIGINS: ${MEDIA_ALLOWED_ORIGINS:-}
       BASE_URL: ${BASE_URL:-https://aimuza.ru}
       FFMPEG_MAX_CONCURRENT_JOBS: ${FFMPEG_MAX_CONCURRENT_JOBS:-4}
@@ -224,9 +224,9 @@ services:
       DB_PORT: 5432
       DB_NAME: ${DB_NAME:-aimuza}
       DB_USER: ${DB_USER:-aimuza}
-      DB_PASSWORD: ${DB_PASSWORD}
+      DB_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD must be set}
       WS_PORT: 4000
-      JWT_SECRET: ${JWT_SECRET}
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set}
     ports:
       - "127.0.0.1:4000:4000"
     healthcheck:
@@ -255,7 +255,7 @@ services:
       DB_PORT: 5432
       DB_NAME: ${DB_NAME:-aimuza}
       DB_USER: ${DB_USER:-aimuza}
-      DB_PASSWORD: ${DB_PASSWORD}
+      DB_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD must be set}
       ICECAST_SOURCE_PASS: ${ICECAST_SOURCE_PASS:?ICECAST_SOURCE_PASS must be set}
       ICECAST_ADMIN_PASS: ${ICECAST_ADMIN_PASS:?ICECAST_ADMIN_PASS must be set}
       QUEUE_INTERVAL_MS: ${QUEUE_INTERVAL_MS:-30000}
@@ -265,8 +265,8 @@ services:
       STORAGE_BASE_URL: https://aimuza.ru/storage/v1/object/public
       LOCAL_STORAGE_PATH: /opt/aimuza/data/uploads
       PUBLIC_BASE_URL: https://aimuza.ru
-      JWT_SECRET: ${JWT_SECRET:-}
-      RADIO_SKIP_SECRET: ${RADIO_SKIP_SECRET:-}
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set}
+      RADIO_SKIP_SECRET: ${RADIO_SKIP_SECRET:?RADIO_SKIP_SECRET must be set}
     ports:
       - "127.0.0.1:3200:3200"
       - "127.0.0.1:8000:8000"
@@ -293,7 +293,7 @@ services:
     container_name: aimuza-frontend
     restart: unless-stopped
     environment:
-      ANON_KEY: ${ANON_KEY}
+      ANON_KEY: ${ANON_KEY:?ANON_KEY must be set}
       SENTRY_DSN: ${SENTRY_DSN:-}
     ports:
       - "127.0.0.1:8080:80"

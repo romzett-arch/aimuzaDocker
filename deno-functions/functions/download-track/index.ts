@@ -1,35 +1,11 @@
-import { safeMediaFetch } from "../_shared/safe-media-fetch.ts";
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { proxyFile, toInternalAssetUrl } from "./proxy.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-supabase-client-platform, x-supabase-client-platform-version, x-supabase-client-runtime, x-supabase-client-runtime-version",
 };
-
-function toInternalAssetUrl(url: string, supabaseUrl: string, ffmpegApiUrl?: string | null): string {
-  const ffmpegInternalBase = ffmpegApiUrl
-    ? ffmpegApiUrl.replace(/\/(clean-metadata|analyze|normalize|process-wav|convert-format)\/?$/, "")
-    : "http://ffmpeg-api:3001";
-
-  if (url.startsWith("/")) {
-    return `${supabaseUrl.replace(/\/$/, "")}${url}`;
-  }
-
-  if (url.includes("localhost")) {
-    return url.replace("http://localhost", supabaseUrl.replace(/\/$/, ""));
-  }
-
-  if (/https?:\/\/(?:www\.)?aimuza\.ru\/api\/ffmpeg/.test(url)) {
-    return url.replace(/https?:\/\/(?:www\.)?aimuza\.ru\/api\/ffmpeg/, ffmpegInternalBase);
-  }
-
-  if (/https?:\/\/(?:www\.)?aimuza\.ru/.test(url)) {
-    return url.replace(/https?:\/\/(?:www\.)?aimuza\.ru/, supabaseUrl.replace(/\/$/, ""));
-  }
-
-  return url;
-}
 
 async function sha256Hex(value: string): Promise<string> {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
@@ -305,57 +281,3 @@ serve(async (req) => {
     );
   }
 });
-
-/**
- * Proxy a file URL through the edge function to avoid CORS issues.
- * Returns the file as binary with proper Content-Disposition header.
- */
-async function proxyFile(
-  url: string, 
-  filename: string, 
-  corsHeaders: Record<string, string>,
-  ffmpegApiUrl?: string,
-): Promise<Response> {
-  try {
-    let internalUrl = url;
-    const ffmpegInternalBase = ffmpegApiUrl
-      ? ffmpegApiUrl.replace(/\/(clean-metadata|analyze|normalize|process-wav|convert-format)\/?$/, "")
-      : "http://ffmpeg-api:3100";
-    if (url.includes('localhost')) {
-      internalUrl = url.replace('http://localhost', 'http://nginx');
-    } else if (/https?:\/\/(?:www\.)?aimuza\.ru\/api\/ffmpeg/.test(url)) {
-      internalUrl = url.replace(/https?:\/\/(?:www\.)?aimuza\.ru\/api\/ffmpeg/, ffmpegInternalBase);
-    } else if (/https?:\/\/(?:www\.)?aimuza\.ru/.test(url)) {
-      internalUrl = url.replace(/https?:\/\/(?:www\.)?aimuza\.ru/, 'http://nginx');
-    }
-    console.log("Proxy fetch:", internalUrl);
-    const fileResponse = await safeMediaFetch(internalUrl);
-    if (!fileResponse.ok) {
-      throw new Error(`Failed to fetch file: ${fileResponse.status}`);
-    }
-
-    const fileData = await fileResponse.arrayBuffer();
-
-    if (fileData.byteLength < 1000) {
-      console.error(`Proxy: suspiciously small file (${fileData.byteLength} bytes)`);
-    }
-
-    const encodedFilename = encodeURIComponent(filename);
-    const contentType = filename.endsWith('.wav') ? 'audio/wav' : 'audio/mpeg';
-
-    return new Response(fileData, {
-      headers: {
-        ...corsHeaders,
-        "Content-Type": contentType,
-        "Content-Disposition": `attachment; filename="${encodedFilename}"; filename*=UTF-8''${encodedFilename}`,
-        "Content-Length": String(fileData.byteLength),
-      },
-    });
-  } catch (err) {
-    console.error("Proxy file error:", err);
-    return new Response(
-      JSON.stringify({ error: "Failed to proxy file" }),
-      { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } }
-    );
-  }
-}

@@ -1,7 +1,7 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2";
 
-export type RobokassaMode = "live" | "test" | "off";
+type RobokassaMode = "live" | "test" | "off";
 export const ROBOKASSA_MODE_KEY = "robokassa_mode";
 
 export function getRobokassaCredentials(

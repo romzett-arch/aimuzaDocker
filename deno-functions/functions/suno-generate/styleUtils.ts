@@ -31,7 +31,7 @@ const artistToStyleMap: Record<string, string> = {
   "OneRepublic": "orchestral pop rock with uplifting themes",
 };
 
-export function convertArtistToStyle(artistName: string): string {
+function convertArtistToStyle(artistName: string): string {
   if (artistToStyleMap[artistName]) {
     return artistToStyleMap[artistName];
   }

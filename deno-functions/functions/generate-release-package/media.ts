@@ -31,7 +31,7 @@ export function stripFfmpegRoute(url: string): string {
   return url.replace(/\/(clean-metadata|analyze|normalize|process-wav|convert-format)\/?$/, "");
 }
 
-export function resolvePublicUrl(rawUrl: string, requestUrl: string): string {
+function resolvePublicUrl(rawUrl: string, requestUrl: string): string {
   const baseUrl = Deno.env.get("BASE_URL") || new URL(requestUrl).origin || DEFAULT_BASE_URL;
   return new URL(rawUrl, baseUrl).toString();
 }

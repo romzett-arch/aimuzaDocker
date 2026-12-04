@@ -134,8 +134,8 @@ services:
       LOCAL_STORAGE_PATH: /opt/aimuza/data/uploads
       PUBLIC_BASE_URL: http://localhost
       STORAGE_BASE_URL: http://localhost/storage/v1/object/public
-      JWT_SECRET: ${JWT_SECRET:-}
-      RADIO_SKIP_SECRET: ${RADIO_SKIP_SECRET:-}
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set}
+      RADIO_SKIP_SECRET: ${RADIO_SKIP_SECRET:?RADIO_SKIP_SECRET must be set}
     volumes:
       - uploads_data:/opt/aimuza/data/uploads:ro
     ports:

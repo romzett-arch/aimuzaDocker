@@ -96,8 +96,8 @@ test('DeepSeek debit and repeated refund preserve concurrent top-ups', { skip: !
     assert.deepEqual(await call(refundRpc, refund), { status: 200, data: false });
     assert.equal(await getBalance(), 165);
 
-    // Reusing a journal primary key forces the accompanying balance update to roll back.
-    assert.equal((await call(chargeRpc, charge)).status, 400);
+    // A repeated call with the same operation id is idempotent: no second debit, no second ledger row.
+    assert.deepEqual(await call(chargeRpc, charge), { status: 200, data: true });
     assert.equal(await getBalance(), 165);
     const { rows: ledger } = await db.query(`
       SELECT type, amount, balance_before, balance_after FROM public.balance_transactions

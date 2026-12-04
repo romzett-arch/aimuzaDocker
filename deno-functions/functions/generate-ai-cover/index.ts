@@ -44,9 +44,6 @@ serve(async (req) => {
     }
 
     const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
-    const supabaseServiceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
-
-    const supabase = createClient(supabaseUrl, supabaseServiceKey);
 
     // Verify user
     const supabaseClient = createClient(supabaseUrl, Deno.env.get("SUPABASE_ANON_KEY")!, {
@@ -69,7 +66,6 @@ serve(async (req) => {
       mood = "energetic",
       custom_prompt,
       color_scheme,
-      include_text = false,
     } = await req.json();
 
     if (!track_id) {

@@ -69,7 +69,7 @@ ${reportDetails ? `Детали: "${reportDetails}"` : ""}
   }
 }
 
-export function heuristicAnalysis(content: string): AIAnalysisResult {
+function heuristicAnalysis(content: string): AIAnalysisResult {
   const lowerContent = content.toLowerCase();
 
   const profanityPatterns = [

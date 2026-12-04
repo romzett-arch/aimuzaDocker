@@ -46,7 +46,7 @@ export function isManagedTrackStorageUrl(url: string | null | undefined): boolea
   }
 }
 
-export async function copyFileToStorage(
+async function copyFileToStorage(
   supabaseAdmin: SupabaseClient,
   externalUrl: string,
   bucket: string,

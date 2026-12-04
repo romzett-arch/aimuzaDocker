@@ -96,7 +96,7 @@ serve(async (req: Request) => {
       composer: track.music_author || track.performer_name,
       lyricist: track.lyrics_author,
       label: track.label_name || "Нота-Фея",
-      genre: "Electronic", // TODO: Get from track
+      genre: "Electronic", // жанр не берётся из трека: подставлен постоянный
       audio_url: track.audio_url,
       cover_url: track.cover_url,
       duration_seconds: track.duration,
@@ -107,12 +107,7 @@ serve(async (req: Request) => {
 
     console.log("Distribution payload prepared:", JSON.stringify(distributionPayload, null, 2));
 
-    // TODO: Отправка в API дистрибьютора
-    // const distributorResponse = await fetch("https://api.distributor.ru/submit", {
-    //   method: "POST",
-    //   headers: { "Authorization": `Bearer ${Deno.env.get("DISTRIBUTOR_API_KEY")}` },
-    //   body: JSON.stringify(distributionPayload),
-    // });
+    // Интеграция с API дистрибьютора не подключена: трек получает только ISRC и статус «отправлен».
 
     // Update track status
     await supabase

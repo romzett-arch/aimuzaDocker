@@ -1,4 +1,3 @@
-export const WAV_TTL_DAYS = 7;
 
 export const corsHeaders = {
   "Access-Control-Allow-Origin": "*",

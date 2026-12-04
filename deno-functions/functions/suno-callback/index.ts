@@ -226,7 +226,7 @@ serve(async (req) => {
 
       await processTrackAddons(
         supabaseAdmin, trackToUpdate.id, trackToUpdate.title || "Untitled",
-        completion.coverUrl, completion.audioUrl, taskId, sunoAudioId,
+        completion.coverUrl, completion.audioUrl,
       );
       const originalDescription = stripTrackGenerationMetadata(trackToUpdate.description) || null;
       const trackLyrics = trackToUpdate.lyrics || null;

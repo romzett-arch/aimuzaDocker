@@ -141,7 +141,7 @@ export async function createStudioGeneration(req, res, next) {
     if (!run.ok || !taskId) return res.status(202).json({ requestId: input.requestId, status: 'unknown', tracks: created.rows, amountDebited: Number(billing.amount_debited), newBalance: Number(billing.new_balance) });
     return res.status(202).json({ requestId: input.requestId, status: 'submitted', taskId, tracks: created.rows, amountDebited: Number(billing.amount_debited), newBalance: Number(billing.new_balance) });
   } catch (error) {
-    if (client) { try { await client.query('ROLLBACK'); } catch {} client.release(); }
+    if (client) { await client.query('ROLLBACK').catch(() => {}); client.release(); }
     next(error);
   }
 }

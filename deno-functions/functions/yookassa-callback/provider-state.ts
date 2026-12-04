@@ -1,4 +1,4 @@
-export type ProviderState={id:string;status:string;paid?:boolean;payment_id?:string;amount:{value:string;currency:string};[key:string]:unknown};
+type ProviderState={id:string;status:string;paid?:boolean;payment_id?:string;amount:{value:string;currency:string};[key:string]:unknown};
 export function verifiedRubles(value: unknown): number {
   if(typeof value!=='string'||!/^[0-9]+\.00$/.test(value)) throw new Error('Unsupported amount precision');
   const amount=Number(value);

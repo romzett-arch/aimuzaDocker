@@ -1,17 +1,14 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { pinFailureResponse, verifyAdminPin } from "../_shared/admin-pin.ts";
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
 };
 
-// SHA-256 hash function
-async function sha256(message: string): Promise<string> {
-  const msgBuffer = new TextEncoder().encode(message);
-  const hashBuffer = await crypto.subtle.digest('SHA-256', msgBuffer);
-  const hashArray = Array.from(new Uint8Array(hashBuffer));
-  return hashArray.map(b => b.toString(16).padStart(2, '0')).join('');
-}
+type AccessCheck =
+  | { success: true; userId: string }
+  | { success: false; status: 400 | 401 | 403 | 429 | 500; error: string; code?: string };
 
 // Verify super_admin and PIN
 async function verifySuperAdminAndPin(
@@ -20,13 +17,9 @@ async function verifySuperAdminAndPin(
   supabaseUrl: string,
   supabaseServiceKey: string,
   supabaseAnonKey: string
-): Promise<{ success: boolean; error?: string; userId?: string }> {
+): Promise<AccessCheck> {
   if (!authHeader?.startsWith('Bearer ')) {
-    return { success: false, error: 'Unauthorized' };
-  }
-
-  if (!pin || typeof pin !== 'string' || pin.length !== 6) {
-    return { success: false, error: 'Требуется 6-значный PIN-код' };
+    return { success: false, status: 401, error: 'Unauthorized' };
   }
 
   const userClient = createClient(supabaseUrl, supabaseAnonKey, {
@@ -37,7 +30,7 @@ async function verifySuperAdminAndPin(
   const { data: claims, error: claimsError } = await userClient.auth.getClaims(token);
   
   if (claimsError || !claims?.claims) {
-    return { success: false, error: 'Invalid token' };
+    return { success: false, status: 401, error: 'Invalid token' };
   }
 
   const userId = claims.claims.sub as string;
@@ -51,24 +44,11 @@ async function verifySuperAdminAndPin(
     .single();
 
   if (!userRole || userRole.role !== 'super_admin') {
-    return { success: false, error: 'Доступ запрещён. Только для super_admin.' };
+    return { success: false, status: 403, error: 'Доступ запрещён. Только для super_admin.' };
   }
 
-  // Verify PIN
-  const { data: pinSetting } = await adminClient
-    .from('settings')
-    .select('value')
-    .eq('key', 'backup_pin_hash')
-    .single();
-
-  if (!pinSetting?.value) {
-    return { success: false, error: 'PIN-код не настроен' };
-  }
-
-  const pinHash = await sha256(pin);
-  if (pinHash !== pinSetting.value) {
-    return { success: false, error: 'Неверный PIN-код' };
-  }
+  const pinCheck = await verifyAdminPin(adminClient, userId, pin, 'admin_db_pin_failed');
+  if (!pinCheck.ok) return { success: false, status: pinCheck.status, error: pinCheck.error, code: pinCheck.code };
 
   return { success: true, userId };
 }
@@ -81,7 +61,7 @@ Deno.serve(async (req) => {
   try {
     const authHeader = req.headers.get('Authorization');
     const body = await req.json().catch(() => ({}));
-    const { pin, action, table, data, id, query, limit = 100, offset = 0 } = body;
+    const { pin, action, table, data, id, limit = 100, offset = 0 } = body;
 
     const supabaseUrl = Deno.env.get('SUPABASE_URL')!;
     const supabaseServiceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
@@ -97,10 +77,7 @@ Deno.serve(async (req) => {
     );
 
     if (!verification.success) {
-      return new Response(
-        JSON.stringify({ error: verification.error }),
-        { status: verification.error === 'Unauthorized' ? 401 : 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-      );
+      return pinFailureResponse(verification, corsHeaders);
     }
 
     const adminClient = createClient(supabaseUrl, supabaseServiceKey);

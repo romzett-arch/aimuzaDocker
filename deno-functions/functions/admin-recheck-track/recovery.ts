@@ -7,7 +7,7 @@ import {
 } from "../suno-callback/audio-storage.ts";
 import { getDurationFromFfmpeg } from "../suno-callback/ffmpeg-duration.ts";
 
-export const SUNO_API_BASE = "https://api.sunoapi.org";
+const SUNO_API_BASE = "https://api.sunoapi.org";
 
 type RawSunoRecord = Record<string, unknown>;
 
@@ -23,7 +23,7 @@ export type RecoveryTrack = {
   error_message?: string | null;
 };
 
-export type TrackRecoveryResult = {
+type TrackRecoveryResult = {
   ok: boolean;
   action:
     | "already_local"
@@ -71,7 +71,7 @@ async function resolveTrackDuration(
   return null;
 }
 
-export function extractTaskId(description: string | null | undefined): string | null {
+function extractTaskId(description: string | null | undefined): string | null {
   const match = description?.match(/\[task_id:\s*([^\]]+)\]/);
   return match?.[1]?.trim() || null;
 }

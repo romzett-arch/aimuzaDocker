@@ -1,7 +1,7 @@
 const fs = require('fs');
 const path = require('path');
 const { execFile } = require('child_process');
-const { execFileAsync, fetchAudio } = require('../utils');
+const { execFileAsync, fetchAudio, removeFile } = require('../utils');
 const { parseDecodedDuration, durationsMatch } = require('../duration');
 const { parseLoudnormJson, safeNumber } = require('./loudness');
 const { getPublicFfmpegBaseUrl, normalizeDownloadCacheKey, appendMetadataArgs } = require('./audio-output');
@@ -43,9 +43,7 @@ function createNormalizeHandler(UPLOAD_DIR, OUTPUT_DIR) {
       return res.status(400).json({ error: 'Bad Request', message: 'audio_url is required (string)' });
     }
     let target_lufs = body.target_lufs;
-    if (typeof target_lufs === 'number' && !isNaN(target_lufs)) { }
-    else if (typeof target_lufs === 'string') { target_lufs = parseFloat(target_lufs); }
-    else { target_lufs = -10; }
+    if (typeof target_lufs === 'string') target_lufs = parseFloat(target_lufs);
     if (typeof target_lufs !== 'number' || isNaN(target_lufs)) target_lufs = -10;
     let target_true_peak = body.target_true_peak;
     if (typeof target_true_peak === 'string') target_true_peak = parseFloat(target_true_peak);
@@ -128,7 +126,7 @@ function createNormalizeHandler(UPLOAD_DIR, OUTPUT_DIR) {
       analysis = parseLoudnormJson(stderr);
       sourceDecodedDuration = parseDecodedDuration(progressOutput);
     } catch (e) {
-      try { fs.unlinkSync(inputFile); } catch (_) {}
+      removeFile(inputFile);
       return res.status(500).json({
         error: 'Analysis failed',
         message: 'Loudnorm analysis failed: ' + (e.message || String(e))
@@ -136,7 +134,7 @@ function createNormalizeHandler(UPLOAD_DIR, OUTPUT_DIR) {
     }
 
     if (!analysis || analysis.input_i === undefined) {
-      try { fs.unlinkSync(inputFile); } catch (_) {}
+      removeFile(inputFile);
       return res.status(500).json({
         error: 'Analysis failed',
         message: 'Could not parse loudnorm JSON from ffmpeg output'
@@ -169,9 +167,9 @@ function createNormalizeHandler(UPLOAD_DIR, OUTPUT_DIR) {
 
     return new Promise((resolve) => {
       execFile('ffmpeg', args, { timeout: 180000 }, async (err, stdout, stderr) => {
-        try { fs.unlinkSync(inputFile); } catch (_) {}
+        removeFile(inputFile);
         if (err) {
-          try { fs.unlinkSync(encodingOutputFile); } catch (_) {}
+          removeFile(encodingOutputFile);
           return resolve(res.status(500).json({
             error: 'Normalization failed',
             message: 'FFmpeg: ' + (stderr || err.message || String(err))
@@ -181,7 +179,8 @@ function createNormalizeHandler(UPLOAD_DIR, OUTPUT_DIR) {
           try {
             fs.renameSync(encodingOutputFile, outputFile);
           } catch (renameError) {
-            try { fs.unlinkSync(encodingOutputFile); } catch (_) {}
+            // The unpublished file must not be served under the cache name.
+            removeFile(encodingOutputFile);
             return resolve(res.status(500).json({
               error: 'Cache publish failed',
               message: renameError.message || String(renameError)
@@ -199,7 +198,8 @@ function createNormalizeHandler(UPLOAD_DIR, OUTPUT_DIR) {
           ], { timeout: 30000 });
           outputDuration = safeNumber(durationOutput);
         } catch (probeError) {
-          try { fs.unlinkSync(outputFile); } catch (_) {}
+          // A published file that failed validation is withdrawn so the next request rebuilds it.
+          removeFile(outputFile);
           return resolve(res.status(500).json({
             error: 'Duration validation failed',
             message: 'Could not measure normalized output: ' + (probeError.message || String(probeError))
@@ -207,7 +207,7 @@ function createNormalizeHandler(UPLOAD_DIR, OUTPUT_DIR) {
         }
 
         if (!durationsMatch(sourceDecodedDuration, outputDuration)) {
-          try { fs.unlinkSync(outputFile); } catch (_) {}
+          removeFile(outputFile);
           return resolve(res.status(500).json({
             error: 'Duration validation failed',
             message: `Normalized output duration ${outputDuration ?? 'unknown'}s does not match decoded source duration ${sourceDecodedDuration ?? 'unknown'}s`

@@ -2,7 +2,7 @@ interface SupabaseClient {
   rpc: (name: string, args: Record<string, unknown>) => PromiseLike<{ data: unknown; error: { message?: string } | null }>;
 }
 
-export interface BillingResult {
+interface BillingResult {
   price: number;
   previousBalance: number;
   newBalance: number;

@@ -1,13 +1,15 @@
-import { safeMediaFetch } from "../_shared/safe-media-fetch.ts";
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
-import { createClient, type SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { isServiceRequest } from "../_shared/callback-auth.ts";
 import JSZip from "npm:jszip@3.10.1";
 import { corsHeaders } from "./types.ts";
 import type { GoldPackRequest, TrackMetadata } from "./types.ts";
-import { generateSilkXml, generateCertificateHtml } from "./generators.ts";
-import { TRACKS_BUCKET, uploadBytes } from "./storage.ts";
-const DEFAULT_BASE_URL = "https://aimuza.ru";
+import { generateSilkXml } from "./generators.ts";
+import { generateCertificateHtml } from "./certificate-html.ts";
+import { uploadBytes } from "./storage.ts";
+import { DEFAULT_BASE_URL, buildPublicUrl, fetchAssetBytes, inferFileExtension } from "./assets.ts";
+import { ensureIsrcCode } from "./isrc.ts";
+import { renderHtmlToPdf } from "../_shared/gotenberg-pdf.ts";
 const DEFAULT_PLATFORMS = [
   "Spotify",
   "Apple Music",
@@ -16,109 +18,6 @@ const DEFAULT_PLATFORMS = [
   "Deezer",
   "SoundCloud",
 ];
-
-function buildPublicUrl(baseUrl: string, fileName: string): string {
-  return `${baseUrl}/storage/v1/object/public/${TRACKS_BUCKET}/${fileName}`;
-}
-
-function inferFileExtension(rawUrl: string | null | undefined, fallback: string): string {
-  if (!rawUrl) return fallback;
-
-  try {
-    const pathname = new URL(rawUrl, DEFAULT_BASE_URL).pathname;
-    const cleanPathname = pathname.split("?")[0] ?? pathname;
-    const parts = cleanPathname.split(".");
-    const ext = parts.length > 1 ? parts.at(-1)?.toLowerCase() : "";
-    return ext ? `.${ext}` : fallback;
-  } catch {
-    return fallback;
-  }
-}
-
-function toStorageFetchUrl(rawUrl: string, storageOrigin: string): string {
-  const normalizedStorageOrigin = storageOrigin.replace(/\/$/, "");
-  const target = new URL(rawUrl, normalizedStorageOrigin);
-
-  if (target.pathname.startsWith("/storage/v1/object/public/")) {
-    return `${normalizedStorageOrigin}${target.pathname}${target.search}`;
-  }
-
-  return target.toString();
-}
-
-async function fetchAssetBytes(rawUrl: string, label: string, storageOrigin: string): Promise<Uint8Array> {
-  const response = await safeMediaFetch(toStorageFetchUrl(rawUrl, storageOrigin));
-  if (!response.ok) {
-    throw new Error(`${label}: asset_download_failed (${response.status})`);
-  }
-
-  return new Uint8Array(await response.arrayBuffer());
-}
-
-async function renderPdfWithGotenberg(htmlContent: string): Promise<Uint8Array> {
-  const gotenbergUrl = Deno.env.get("GOTENBERG_URL") || "http://gotenberg:3000";
-  const formData = new FormData();
-
-  formData.append(
-    "files",
-    new Blob([new TextEncoder().encode(htmlContent)], { type: "text/html;charset=utf-8" }),
-    "index.html",
-  );
-  formData.append("preferCssPageSize", "true");
-  formData.append("printBackground", "true");
-
-  const response = await fetch(`${gotenbergUrl}/forms/chromium/convert/html`, {
-    method: "POST",
-    body: formData,
-  });
-
-  if (!response.ok) {
-    const errorText = await response.text().catch(() => "");
-    console.error("[generate-gold-pack] Gotenberg error:", response.status, errorText);
-    throw new Error("certificate_pdf_generation_failed");
-  }
-
-  return new Uint8Array(await response.arrayBuffer());
-}
-
-async function ensureIsrcCode(
-  supabase: SupabaseClient,
-  trackId: string,
-  currentIsrc: string | null | undefined,
-): Promise<string> {
-  if (currentIsrc) {
-    return currentIsrc;
-  }
-
-  const year = new Date().getFullYear().toString().slice(-2);
-
-  for (let attempt = 0; attempt < 5; attempt += 1) {
-    const randomPart = crypto.getRandomValues(new Uint32Array(1))[0] % 100000;
-    const candidate = `RUNFA${year}${randomPart.toString().padStart(5, "0")}`;
-
-    const { error } = await supabase
-      .from("tracks")
-      .update({ isrc_code: candidate })
-      .eq("id", trackId)
-      .is("isrc_code", null);
-
-    if (!error) {
-      return candidate;
-    }
-  }
-
-  const { data: refreshedTrack, error: refreshError } = await supabase
-    .from("tracks")
-    .select("isrc_code")
-    .eq("id", trackId)
-    .single();
-
-  if (refreshError || !refreshedTrack?.isrc_code) {
-    throw new Error("isrc_generation_failed");
-  }
-
-  return refreshedTrack.isrc_code;
-}
 
 function getMissingRequiredAssets(track: TrackMetadata): string[] {
   const missing: string[] = [];
@@ -215,7 +114,10 @@ serve(async (req) => {
 
     const xmlContent = generateSilkXml(enrichedTrack);
     const certificateHtml = generateCertificateHtml(enrichedTrack, registeredAt);
-    const pdfBytes = await renderPdfWithGotenberg(certificateHtml);
+    const pdfBytes = await renderHtmlToPdf(certificateHtml, {
+      label: "generate-gold-pack",
+      errorMessage: "certificate_pdf_generation_failed",
+    });
     const xmlBytes = new TextEncoder().encode(xmlContent);
     const htmlBytes = new TextEncoder().encode(certificateHtml);
 

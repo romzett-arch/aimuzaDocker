@@ -20,7 +20,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
   && apt-get upgrade -y \
   && rm -rf /var/lib/apt/lists/* \
   && groupadd --gid 1000 node && useradd --uid 1000 --gid 1000 --create-home node \
-  && mkdir -p /var/log/icecast /var/log/liquidsoap /app/jingles /tmp
+  && mkdir -p /var/log/icecast /var/log/liquidsoap /tmp
 
 WORKDIR /app
 

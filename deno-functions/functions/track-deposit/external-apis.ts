@@ -10,7 +10,7 @@ interface StorageUploader {
   };
 }
 
-export interface OpenTimestampsResult {
+interface OpenTimestampsResult {
   blockchainTxId: string;
   blockchainProofPath: string;
   blockchainProofUrl: string;

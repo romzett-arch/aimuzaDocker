@@ -1,6 +1,5 @@
-const fs = require('fs');
 const path = require('path');
-const { execFileAsync, fetchAudio } = require('../utils');
+const { execFileAsync, fetchAudio, removeFile } = require('../utils');
 const { parseDecodedDuration } = require('../duration');
 const { parseLoudnormJson, safeNumber } = require('./loudness');
 
@@ -71,7 +70,7 @@ function createAnalyzeHandler(UPLOAD_DIR) {
         message: e.message || String(e),
       });
     } finally {
-      try { fs.unlinkSync(inputFile); } catch (_) {}
+      removeFile(inputFile);
     }
   };
 }

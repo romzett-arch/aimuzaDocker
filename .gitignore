@@ -5,6 +5,10 @@
 .env.server
 *.pem
 *.key
+# Временные файлы с ключами провайдеров (одноразовые выгрузки)
+.suno_key_tmp
+*_key_tmp
+*.key_tmp
 
 # Dependencies
 node_modules/
@@ -19,6 +23,7 @@ data/
 
 # Build artifacts (собираются при деплое)
 frontend/dist/
+deno-cache.tar.gz
 
 # Database backups/checkpoints may contain production or local user data.
 backups/*.dump

@@ -1,3 +1,5 @@
+// Рассылку выполняет max-bot: повтор запроса с тем же ID и теми же параметрами
+// возвращает исходную рассылку, с другими — 409.
 export async function requestMaxBroadcast(owner, input) {
   const secret = process.env.MAX_INTERNAL_SECRET?.trim();
   if (!secret || secret.length < 32) return [503, { code: 'MAX_BOT_UNAVAILABLE' }];
@@ -12,7 +14,7 @@ export async function requestMaxBroadcast(owner, input) {
     });
     if ([200, 400, 404, 409].includes(response.status)) return [response.status, await response.json()];
   } catch {
-    // Повтор запроса с тем же ID возвращает исходную рассылку.
+    // max-bot недоступен или не ответил за 12 с — вызывающий код получит 503.
   }
   return [503, { code: 'MAX_BOT_UNAVAILABLE' }];
 }

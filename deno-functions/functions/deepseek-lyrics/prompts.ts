@@ -17,7 +17,7 @@ import {
   SYSTEM_FIX_PRONUNCIATION,
 } from "./prompts-text-2.ts";
 
-export type BuildPromptsOpts = { pass?: 1 | 2; intermediateText?: string };
+type BuildPromptsOpts = { pass?: 1 | 2; intermediateText?: string };
 
 export function buildPrompts(
   mode: Mode,

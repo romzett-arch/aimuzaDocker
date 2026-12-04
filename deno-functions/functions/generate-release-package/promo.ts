@@ -2,7 +2,7 @@ interface ReleasePromoClient {
   rpc(name: string, args: Record<string, unknown>): PromiseLike<{ data: unknown; error: { message?: string } | null }>;
 }
 
-export async function authorizePromoRelease(
+async function authorizePromoRelease(
   client: ReleasePromoClient, userId: string, trackId: string, reserve: boolean,
 ) {
   const { data, error } = await client.rpc("promo_release_access", {

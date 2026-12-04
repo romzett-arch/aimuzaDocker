@@ -2,18 +2,9 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import type { AutomodRequest, AutomodResult, AutomodSettings } from "./types.ts";
 import { corsHeaders } from "./types.ts";
 import { humanizeFlag, jsonResponse } from "./utils.ts";
-import {
-  checkRateLimit,
-  checkStopwords,
-  checkLinks,
-  checkRegex,
-  checkNewbie,
-  checkDuplicate,
-  checkAdPolicy,
-  checkAIToxicity,
-  checkAISpam,
-  checkAIQuality,
-} from "./checks.ts";
+import { checkRateLimit, checkDuplicate, checkAdPolicy } from "./checks.ts";
+import { checkStopwords, checkLinks, checkRegex, checkNewbie } from "./checks-text.ts";
+import { checkAIToxicity, checkAISpam, checkAIQuality } from "./checks-ai.ts";
 
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") {
@@ -76,7 +67,7 @@ Deno.serve(async (req: Request) => {
     checkStopwords(settingsMap, textToCheck, flags, (v: boolean) => { autoHidden = autoHidden || v; });
     checkLinks(settingsMap, textToCheck, flags, (v: boolean) => { autoHidden = autoHidden || v; });
     checkRegex(settingsMap, textToCheck, flags, (v: boolean) => { autoHidden = autoHidden || v; });
-    await checkNewbie(supabase, settingsMap, user.id, userTrustLevel, flags, (v: boolean) => { autoHidden = autoHidden || v; });
+    checkNewbie(settingsMap, userTrustLevel, flags, (v: boolean) => { autoHidden = autoHidden || v; });
 
     const dupResult = await checkDuplicate(supabase, user.id, textToCheck);
     if (dupResult) return jsonResponse(dupResult);
@@ -89,7 +80,7 @@ Deno.serve(async (req: Request) => {
       console.log(`[forum-automod] Running AI checks for user trust_level=${userTrustLevel} (threshold=${aiTrustThreshold})`);
       await checkAIToxicity(settingsMap, textToCheck, flags, (v: boolean) => { autoHidden = autoHidden || v; });
       await checkAISpam(settingsMap, textToCheck, flags, (v: boolean) => { autoHidden = autoHidden || v; });
-      await checkAIQuality(settingsMap, textToCheck, flags, (v: boolean) => { autoHidden = autoHidden || v; });
+      await checkAIQuality(settingsMap, textToCheck, flags);
     } else {
       console.log(`[forum-automod] Skipping AI checks for trusted user trust_level=${userTrustLevel}`);
     }

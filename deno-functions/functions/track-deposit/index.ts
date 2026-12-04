@@ -56,7 +56,7 @@ serve(async (req) => {
     if (trackError || !track) {
       throw new Error("Трек не найден или не принадлежит вам");
     }
-    validateTrack(track, trackId);
+    validateTrack(track);
     const username = profile?.username || "Unknown";
     const effectiveAuthorData = getEffectiveAuthorData(authorData, track, username);
 

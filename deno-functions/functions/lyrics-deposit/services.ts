@@ -1,6 +1,6 @@
 import OpenTimestamps from "npm:opentimestamps@0.4.9";
 
-export interface OpenTimestampsUpgradeResult {
+interface OpenTimestampsUpgradeResult {
   confirmed: boolean;
   changed: boolean;
   proofBase64: string;

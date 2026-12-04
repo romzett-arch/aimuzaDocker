@@ -161,7 +161,8 @@ app.use((req, res, next) => {
   if (req.body && typeof req.body === 'string' && (req.path === '/analyze' || req.path === '/normalize' || req.path === '/clean-metadata' || req.path === '/process-wav' || req.path === '/convert-format' || req.path === '/trim-audio')) {
     const s = req.body.trim();
     if (s.startsWith('{')) {
-      try { req.body = JSON.parse(s); } catch (_) {}
+      // Invalid JSON stays a string; the handler answers 400 on the missing fields.
+      try { req.body = JSON.parse(s); } catch { /* see above */ }
     }
   }
   next();

@@ -1,7 +1,7 @@
 const fs = require('fs');
 const path = require('path');
 const { execFile } = require('child_process');
-const { execFileAsync, fetchAudio } = require('../utils');
+const { execFileAsync, fetchAudio, removeFile } = require('../utils');
 const { parseLoudnormJson } = require('./loudness');
 const { getPublicFfmpegBaseUrl } = require('./audio-output');
 
@@ -17,9 +17,7 @@ function createProcessWavHandler(UPLOAD_DIR, OUTPUT_DIR) {
     }
 
     let target_lufs = body.target_lufs;
-    if (typeof target_lufs === 'number' && !isNaN(target_lufs)) { }
-    else if (typeof target_lufs === 'string') { target_lufs = parseFloat(target_lufs); }
-    else { target_lufs = -10; }
+    if (typeof target_lufs === 'string') target_lufs = parseFloat(target_lufs);
     if (typeof target_lufs !== 'number' || isNaN(target_lufs)) target_lufs = -10;
 
     const metadata = body.metadata && typeof body.metadata === 'object' && !Array.isArray(body.metadata) ? body.metadata : {};
@@ -53,7 +51,7 @@ function createProcessWavHandler(UPLOAD_DIR, OUTPUT_DIR) {
       ], { timeout: 180000 });
       analysis = parseLoudnormJson(stderr);
     } catch (e) {
-      try { fs.unlinkSync(inputFile); } catch (_) {}
+      removeFile(inputFile);
       return res.status(500).json({
         error: 'Analysis failed',
         message: 'Loudnorm analysis failed: ' + (e.message || String(e))
@@ -61,7 +59,7 @@ function createProcessWavHandler(UPLOAD_DIR, OUTPUT_DIR) {
     }
 
     if (!analysis || analysis.input_i === undefined) {
-      try { fs.unlinkSync(inputFile); } catch (_) {}
+      removeFile(inputFile);
       return res.status(500).json({
         error: 'Analysis failed',
         message: 'Could not parse loudnorm JSON from ffmpeg output'
@@ -81,9 +79,9 @@ function createProcessWavHandler(UPLOAD_DIR, OUTPUT_DIR) {
 
     return new Promise((resolve) => {
       execFile('ffmpeg', args, { timeout: 90000 }, (err, stdout, stderr) => {
-        try { fs.unlinkSync(inputFile); } catch (_) {}
+        removeFile(inputFile);
         if (err) {
-          try { fs.unlinkSync(outputFile); } catch (_) {}
+          removeFile(outputFile);
           return resolve(res.status(500).json({
             error: 'WAV processing failed',
             message: 'FFmpeg: ' + (stderr || err.message || String(err))

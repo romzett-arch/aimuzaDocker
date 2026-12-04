@@ -82,7 +82,7 @@ export async function maintenanceGuard(req, res, next) {
 
   // External service callbacks must always pass (Suno, Robokassa, YooKassa, etc.)
   const CALLBACK_PATHS = [
-    '/suno-callback', '/suno-cover-callback', '/suno-video-callback',
+    '/suno-callback', '/suno-video-callback',
     '/lyrics-callback', '/wav-callback', '/promo-video-callback',
     '/robokassa-callback', '/yookassa-callback',
   ];

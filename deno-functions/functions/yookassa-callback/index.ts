@@ -5,14 +5,7 @@ import { assertProviderState, verifiedRubles } from './provider-state.ts';
 const YOOKASSA_SHOP_ID = Deno.env.get("YOOKASSA_SHOP_ID") || "";
 const YOOKASSA_SECRET_KEY = Deno.env.get("YOOKASSA_SECRET_KEY") || "";
 
-// IP-адреса YooKassa для верификации webhook-запросов
-// https://yookassa.ru/developers/using-api/webhooks#ip
-const YOOKASSA_IPS = [
-  "185.71.76.", "185.71.77.",
-  "77.75.153.", "77.75.156.",
-  "77.75.154.", "77.75.155.",
-  "2a02:5180:0:",
-];
+// Источник веб-хука проверяется через состояние платежа у YooKassa (запрос к API ниже), а не по IP-адресам.
 
 serve(async (req) => {
   if (req.method === "OPTIONS") {

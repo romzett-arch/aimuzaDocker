@@ -81,3 +81,17 @@ test('internal RPC and admin RPC are not anonymous or ordinary-user capabilities
  assert.throws(()=>assertCoreRpcAccess('admin_get_user_financial_summary',user));
  assert.doesNotThrow(()=>assertCoreRpcAccess('get_hero_stats',null));
 });
+test('unprefixed admin RPCs require an administrator',()=>{
+ const admin={...user,app_role:'admin'};
+ for(const name of ['cleanup_old_logs','get_admin_deposit_stats','get_admin_gateway_payments_dashboard']) {
+  assert.throws(()=>assertCoreRpcAccess(name,null),{status:401});
+  assert.throws(()=>assertCoreRpcAccess(name,user),{status:403,code:'ADMIN_REQUIRED'});
+  assert.doesNotThrow(()=>assertCoreRpcAccess(name,admin));
+ }
+ // В базе EXECUTE не выдан роли anon — поэтому вызов только для авторизованного пользователя.
+ assert.throws(()=>assertCoreRpcAccess('marketplace_default_license_terms',null),{status:401});
+ assert.doesNotThrow(()=>assertCoreRpcAccess('marketplace_default_license_terms',user));
+ assert.throws(()=>assertCoreRpcAccess('record_feed_feedback',null),{status:401});
+ assert.doesNotThrow(()=>assertCoreRpcAccess('record_feed_feedback',user));
+ assert.doesNotThrow(()=>assertCoreRpcAccess('get_prediction_votes',user));
+});

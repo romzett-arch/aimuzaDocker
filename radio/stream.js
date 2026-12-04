@@ -65,7 +65,9 @@ async function updateListenerCount(metadataWs) {
       }
       metadataWs.setListenersCount(count);
     }
-  } catch (_) {}
+  } catch {
+    // Счётчик слушателей необязателен: без ответа Icecast остаётся предыдущее значение.
+  }
 }
 
 async function loadRadioConfig(pool, setConfig) {

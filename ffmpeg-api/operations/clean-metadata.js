@@ -1,7 +1,7 @@
 const fs = require('fs');
 const path = require('path');
 const { execFile } = require('child_process');
-const { fetchAudio } = require('../utils');
+const { fetchAudio, removeFile } = require('../utils');
 const { getPublicFfmpegBaseUrl, normalizeDownloadCacheKey, appendMetadataArgs } = require('./audio-output');
 
 function createCleanMetadataHandler(UPLOAD_DIR, OUTPUT_DIR) {
@@ -63,7 +63,7 @@ function createCleanMetadataHandler(UPLOAD_DIR, OUTPUT_DIR) {
           return res.json({ output_url, cleaned_url: output_url, metadata, cache_hit: true });
         }
       } catch (_) {
-        // Cache miss.
+        // Cache miss: the file is absent or still being written; it is built below.
       }
     }
 
@@ -87,9 +87,9 @@ function createCleanMetadataHandler(UPLOAD_DIR, OUTPUT_DIR) {
 
     return new Promise((resolve) => {
       execFile('ffmpeg', metaArgs, { timeout: 120000 }, (err, stdout, stderr) => {
-        try { fs.unlinkSync(inputFile); } catch (_) {}
+        removeFile(inputFile);
         if (err) {
-          try { fs.unlinkSync(writingFile); } catch (_) {}
+          removeFile(writingFile);
           return resolve(res.status(500).json({
             error: 'Processing failed',
             message: 'FFmpeg error: ' + (stderr || err.message || String(err))
@@ -102,7 +102,8 @@ function createCleanMetadataHandler(UPLOAD_DIR, OUTPUT_DIR) {
             if (!fs.existsSync(outputFile)) {
               return resolve(res.status(500).json({ error: 'Cache publish failed', message: renameError.message || String(renameError) }));
             }
-            try { fs.unlinkSync(writingFile); } catch (_) {}
+            // Another request published the same file first; this copy is redundant.
+            removeFile(writingFile);
           }
         }
         const baseUrl = getPublicFfmpegBaseUrl();

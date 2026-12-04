@@ -20,7 +20,7 @@ test('radio administration RPCs require an administrator', () => {
 });
 
 test('public radio RPCs remain available to their normal callers', () => {
-  for (const fnName of ['get_radio_stats', 'radio_heartbeat', 'radio_place_bid']) {
+  for (const fnName of ['get_radio_stats', 'get_prediction_votes', 'radio_heartbeat', 'radio_place_bid']) {
     assert.doesNotThrow(() => assertRadioRpcAccess(fnName, user));
   }
 });

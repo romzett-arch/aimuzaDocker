@@ -19,7 +19,7 @@ export function getEffectiveAuthorData(
   };
 }
 
-export function validateTrack(track: unknown, trackId: string): asserts track is Record<string, unknown> & { audio_url: string } {
+export function validateTrack(track: unknown): asserts track is Record<string, unknown> & { audio_url: string } {
   if (!track) {
     throw new Error("Трек не найден или не принадлежит вам");
   }

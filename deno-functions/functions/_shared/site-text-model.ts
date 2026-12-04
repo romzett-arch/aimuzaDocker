@@ -1,6 +1,6 @@
 import { loggedTimewebFetch, type AuditContext } from "./timeweb-audit.ts";
 
-export type TextProvider = "timeweb" | "deepseek";
+type TextProvider = "timeweb" | "deepseek";
 export type TextModelSettings = {
   provider: TextProvider;
   model: string;

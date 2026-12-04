@@ -142,9 +142,7 @@ export async function processTrackAddons(
   trackId: string,
   trackTitle: string,
   coverUrl: string | null,
-  audioUrl: string | null,
-  sunoTaskId?: string,
-  sunoAudioId?: string
+  audioUrl: string | null
 ) {
   try {
     const { data: trackAddons, error: addonsError } = await supabaseAdmin

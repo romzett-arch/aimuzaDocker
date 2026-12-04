@@ -1,7 +1,7 @@
 const fs = require('fs');
 const path = require('path');
 const { execFile } = require('child_process');
-const { fetchAudio } = require('../utils');
+const { fetchAudio, removeFile } = require('../utils');
 const { getPublicFfmpegBaseUrl, normalizeDownloadCacheKey, appendMetadataArgs } = require('./audio-output');
 
 function createConvertFormatHandler(UPLOAD_DIR, OUTPUT_DIR) {
@@ -29,7 +29,9 @@ function createConvertFormatHandler(UPLOAD_DIR, OUTPUT_DIR) {
         fs.utimesSync(outputFile, now, now);
         return res.json({ output_url: `${getPublicFfmpegBaseUrl()}/output/${outName}`, format, cache_hit: true });
       }
-    } catch (_) {}
+    } catch {
+      // Cache miss: a file that is absent or still being written is built below.
+    }
     try {
       await fetchAudio(req, body.audio_url, inputFile);
     } catch (error) {
@@ -42,14 +44,15 @@ function createConvertFormatHandler(UPLOAD_DIR, OUTPUT_DIR) {
     args.push('-y', writingFile);
     return new Promise((resolve) => {
       execFile('ffmpeg', args, { timeout: 180000 }, (err, stdout, stderr) => {
-        try { fs.unlinkSync(inputFile); } catch (_) {}
+        removeFile(inputFile);
         if (err) {
-          try { fs.unlinkSync(writingFile); } catch (_) {}
+          removeFile(writingFile);
           return resolve(res.status(500).json({ error: 'Format conversion failed', message: stderr || err.message || String(err) }));
         }
         try { fs.renameSync(writingFile, outputFile); } catch (renameError) {
           if (!fs.existsSync(outputFile)) return resolve(res.status(500).json({ error: 'Cache publish failed', message: renameError.message || String(renameError) }));
-          try { fs.unlinkSync(writingFile); } catch (_) {}
+          // Another request has published the same file; this copy is redundant.
+          removeFile(writingFile);
         }
         return resolve(res.json({ output_url: `${getPublicFfmpegBaseUrl()}/output/${outName}`, format, cache_hit: false }));
       });
