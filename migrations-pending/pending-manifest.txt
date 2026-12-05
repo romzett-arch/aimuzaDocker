@@ -1,2 +1,0 @@
-20261204210000_admin_one_time_codes.sql
-20261204220000_max_link_survives_logout.sql

@@ -4,7 +4,7 @@ import { letterheadUploadLimits, letterheadValues, publicLetterhead } from '../s
 
 const upload = multer({storage:multer.memoryStorage(),limits:letterheadUploadLimits}).any();
 const readUpload = (req,res,next) => upload(req,res,error=>{
-  if (error) return next(fail(400,'Проверьте число изображений и размер каждого файла (до 1 МБ)'));
+  if (error) return next(fail(400,`Проверьте число изображений и размер каждого файла (до ${Math.round(letterheadUploadLimits.fileSize/1048576)} МБ)`));
   next();
 });
 

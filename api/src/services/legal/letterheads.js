@@ -1,5 +1,5 @@
-import sharp from 'sharp';
 import { ORG, choice, fail, text, uuid } from './core.js';
+import { facsimileDataUrl, facsimileLimits } from './facsimile-image.js';
 
 const requisiteLabels = {
   person_name:'ФИО', inn:'ИНН', registration_number:'ОГРН / ОГРНИП', kpp:'КПП',
@@ -7,22 +7,15 @@ const requisiteLabels = {
   account:'Расчётный счёт', correspondent_account:'Корреспондентский счёт', bik:'БИК',
   phone:'Телефон', email:'Электронная почта', extra:'Дополнительные реквизиты',
 };
-const imageLimit = 1024 * 1024;
-export const letterheadUploadLimits = {files:11, fileSize:imageLimit, fields:1, fieldSize:64*1024, parts:13};
+export const letterheadUploadLimits = {files:11, fileSize:facsimileLimits.fileSize, fields:1, fieldSize:64*1024, parts:13};
 
-async function image(files, field, previous, remove) {
+// An absent file keeps the stored image; the server reduces a new one to the marks of the seal or signature,
+// turned by the degrees the card asks for.
+async function image(files, field, previous, remove, rotation) {
   const input = files.get(field);
   if (!input) return remove ? null : previous || null;
   files.delete(field);
-  try {
-    const source = sharp(input.buffer, {limitInputPixels: 4_000_000});
-    const metadata = await source.metadata();
-    if (!['png','jpeg'].includes(metadata.format) || (metadata.pages ?? 1) > 1) throw new Error();
-    const png = await source.rotate().resize(600, 400, {fit:'inside', withoutEnlargement:true}).png().toBuffer();
-    return 'data:image/png;base64,' + png.toString('base64');
-  } catch {
-    throw fail(400, 'Загрузите обычное изображение PNG или JPEG до 1 МБ и 4 млн пикселей');
-  }
+  return facsimileDataUrl(input.buffer,{ rotate:rotation });
 }
 
 export function publicLetterhead(row) {
@@ -50,13 +43,13 @@ export async function letterheadValues(body, uploads, old) {
     const previous = old?.signers.find(item=>item.id===id);
     signers.push({
       id, name:text(signer.name,300,true), position:text(signer.position,300,true),
-      facsimile:await image(files,'signer-'+index,previous?.facsimile,signer.remove_facsimile===true),
+      facsimile:await image(files,'signer-'+index,previous?.facsimile,signer.remove_facsimile===true,signer.facsimile_rotation),
     });
   }
-  if (new Set(signers.map(s=>s.id)).size !== signers.length) throw fail(400, 'Подписанты должны быть уникальными');
+  if (new Set(signers.map(s=>s.id)).size !== signers.length) throw fail(400,'Подписанты должны быть уникальными');
   const defaultSigner = data.default_signer_id ? uuid(data.default_signer_id) : signers[0]?.id ?? null;
-  if (defaultSigner && !signers.some(s=>s.id===defaultSigner)) throw fail(400, 'Выберите подписанта из этой карточки');
-  const seal = await image(files,'seal',old?.seal,data.remove_seal===true);
+  if (defaultSigner && !signers.some(s=>s.id===defaultSigner)) throw fail(400,'Выберите подписанта из этой карточки');
+  const seal = await image(files,'seal',old?.seal,data.remove_seal===true,data.seal_rotation);
   if (files.size) throw fail(400, 'Изображение не связано с карточкой или подписантом');
   return {revision:data.revision,kind,name:text(data.name,300,true),requisites,signers,defaultSigner,seal,makeDefault:data.is_default===true};
 }

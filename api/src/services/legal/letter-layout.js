@@ -27,14 +27,16 @@ export function renderLetterhead(snapshot,registeredAt) {
   .signer{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:5mm}
   .signer span:last-child{text-align:right}
   .facsimile{max-width:38mm;max-height:15mm;display:block}
-  .seal{max-width:27mm;max-height:27mm;display:block;margin:3mm auto 0}
+  .seal{max-width:38mm;max-height:38mm;display:block;margin:0 auto}
+  /* As on paper, the seal takes the lower part of the signature; the position and the name stay readable. */
+  .signed .seal{margin-top:-6mm}
   </style><body><header><strong>${escape(letterhead.name)}</strong>
   <div class="details">${escape(letterhead.details)}</div></header>
   <div>${escape(snapshot.number)} от ${escape(date)}</div>
   ${snapshot.recipient?`<div class="recipient">${escape(snapshot.recipient)}</div>`:''}
   ${showHeading?`<h1>${escape(snapshot.title)}</h1>`:''}<main>${paragraphs}</main>
   ${snapshot.files?.length?`<p>Приложения: ${snapshot.files.map(f=>escape(f.name)).join('; ')}</p>`:''}
-  <section class="signing">
+  <section class="signing${signer?' signed':''}">
   ${signer?`<div class="signer"><span>${escape(signer.position)}</span><div>${image(signer.facsimile,'facsimile','Факсимиле')}</div><span>${escape(signer.name)}</span></div>`:''}
   ${image(letterhead.seal,'seal','Печать организации')}</section></body></html>`;
 }
