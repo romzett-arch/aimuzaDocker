@@ -103,6 +103,13 @@ export async function snapshot(c,user,doc,extra={}) {
     VALUES($1,$2,$3,$4,$5) RETURNING *`,[ORG,doc.id,doc.revision,{...doc,files,...extra},user.id])).rows[0];
 }
 export const hash = data => crypto.createHash('sha256').update(typeof data==='string'||Buffer.isBuffer(data)?data:JSON.stringify(data)).digest('hex');
+// Files are limited by the quota of the organization and by the size of their document.
+export async function storageLeft(c,documentId,bytes) {
+  const org=(await c.query('SELECT quota_bytes FROM legal.organizations WHERE id=$1 FOR UPDATE',[ORG])).rows[0];
+  const used=Number((await c.query('SELECT COALESCE(sum(size),0) AS size FROM legal.files WHERE organization_id=$1',[ORG])).rows[0].size);
+  const own=Number((await c.query('SELECT COALESCE(sum(size),0) AS size FROM legal.files WHERE document_id=$1',[documentId])).rows[0].size);
+  return used+bytes<=Number(org.quota_bytes) && own+bytes<=100*1024*1024;
+}
 export const route = handler => async(req,res,next) => {
   const c=await pool.connect();
   try {
