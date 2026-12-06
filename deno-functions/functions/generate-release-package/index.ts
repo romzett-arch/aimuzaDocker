@@ -2,7 +2,8 @@ import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.1";
 import JSZip from "npm:jszip@3.10.1";
 import { beginReleasePackage, finishReleasePackage } from "./package-state.ts";
-import { resolveReleaseAccess, releaseAccessDenied } from "./promo.ts";
+import { ensureReleaseDeposit, ReleaseDepositError } from "./deposit.ts";
+import { resolveReleaseAccess, releaseAccessDenied, releaseDailyLimitResponse } from "./promo.ts";
 import { loadConfirmedCover, releaseCoverFilename, respondWithCoverSource, validCoverId } from "./cover.ts";
 import { buildReleaseMetadata, buildReleaseInfoText, buildGenreText, loadProfileIdentity, sanitizeBaseName, sha256Hex } from "./metadata.ts";
 import { buildStoragePublicUrl, callFfmpegJson, DEFAULT_BASE_URL, fetchBytes, stripFfmpegRoute, toInternalFetchUrl, uploadBytes } from "./media.ts";
@@ -95,8 +96,8 @@ serve(async (req) => {
 
     const supabase = createClient(supabaseUrl, supabaseServiceKey);
 
-    const access = isInternalCall ? "internal" : await resolveReleaseAccess(supabase, userId!, trackId, body?.use_promo === true);
-    if (!access) return releaseAccessDenied(corsHeaders);
+    const access = isInternalCall ? { granted: "internal", dailyLimit: null } : await resolveReleaseAccess(supabase, userId!, trackId, body?.use_promo === true);
+    if (!access.granted) return releaseDailyLimitResponse(access.dailyLimit, corsHeaders);
 
     const { data: track, error: trackError } = await supabase
       .from("tracks")
@@ -182,7 +183,7 @@ serve(async (req) => {
     const hasLyrics = requestedHasLyrics ?? existingPackage?.requested_has_lyrics ?? Boolean(track.lyrics && track.lyrics.trim().length > 0);
     const includeDeposit = requestedIncludeDeposit ?? existingPackage?.requested_include_deposit ?? true;
 
-    const claim = await beginReleasePackage(supabase, trackId, track.user_id, access === "promo", {
+    const claim = await beginReleasePackage(supabase, trackId, track.user_id, access.granted === "promo", {
       requested_title: trackTitle,
       requested_performer_name: performerName || null,
       requested_author_name: authorName || null,
@@ -193,10 +194,16 @@ serve(async (req) => {
       requested_move_to_my_releases: requestedMoveToMyReleases ?? null,
     });
     if (claim === "denied") return releaseAccessDenied(corsHeaders);
+    if (claim === "quota_exceeded") return releaseDailyLimitResponse(access.dailyLimit, corsHeaders);
     if (claim === "processing") {
       return Response.json({ success: true, status: "processing" }, { status: 202, headers: corsHeaders });
     }
     packageLease = claim;
+    if (!isInternalCall && includeDeposit && body.create_deposit === true) {
+      await ensureReleaseDeposit(supabase, supabaseUrl, authHeader, {
+        trackId, performer: performerName, author: authorName, hasLyrics, usePromo: body.use_deposit_promo === true,
+      });
+    }
 
     const profileIdentity = await loadProfileIdentity(supabase, track.user_id);
     const releaseMeta = buildReleaseMetadata({
@@ -294,8 +301,7 @@ serve(async (req) => {
     await uploadBytes(supabase, zipFileName, zipBytes, "application/zip");
     const zipUrl = buildStoragePublicUrl(zipFileName, req.url);
 
-    await finishReleasePackage(supabase, trackId, track.user_id, packageLease, {
-      status: "completed",
+    const packageFiles = {
       zip_url: zipUrl,
       mp3_url: mp3Url,
       wav_url: wavUrl,
@@ -304,22 +310,15 @@ serve(async (req) => {
       certificate_url: deposit?.certificate_url ?? null,
       certificate_pdf_url: deposit?.pdf_url ?? null,
       blockchain_proof_url: deposit?.blockchain_proof_url ?? null,
+    };
+    await finishReleasePackage(supabase, trackId, track.user_id, packageLease, {
+      status: "completed",
+      ...packageFiles,
       error_message: null,
     });
 
     return new Response(
-      JSON.stringify({
-        success: true,
-        status: "completed",
-        zip_url: zipUrl,
-        mp3_url: mp3Url,
-        wav_url: wavUrl,
-        cover_url: coverUrl,
-        genre_txt_url: genreTxtUrl,
-        certificate_url: deposit?.certificate_url ?? null,
-        certificate_pdf_url: deposit?.pdf_url ?? null,
-        blockchain_proof_url: deposit?.blockchain_proof_url ?? null,
-      }),
+      JSON.stringify({ success: true, status: "completed", ...packageFiles }),
       { headers: { ...corsHeaders, "Content-Type": "application/json" } },
     );
   } catch (error) {
@@ -340,7 +339,7 @@ serve(async (req) => {
 
     return new Response(
       JSON.stringify({ success: false, error: message }),
-      { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } },
+      { status: error instanceof ReleaseDepositError ? error.status : 500, headers: { ...corsHeaders, "Content-Type": "application/json" } },
     );
   }
 });

@@ -20,14 +20,20 @@ export async function prepareStudioReleasePackage(req, res, next) {
     if (!validUuid(trackId)) return res.status(400).json({ error: 'Некорректный идентификатор трека' });
     if (!title || !performer || !author || !genre) return res.status(400).json({ error: 'Заполните название, автора, исполнителя и жанр' });
 
-    // Проверка тарифа идёт до любого изменения трека или списания за
-    // депонирование — так же, как в рабочем пространстве сайта.
-    const tier = await pool.query(
-      'SELECT public.get_user_subscription_tier($1) AS tier, CASE WHEN $3 THEN public.promo_release_access($1,$2,false) ELSE false END AS promo',
+    // Право на сборку проверяется до любого изменения трека или списания за
+    // депонирование — так же, как в рабочем пространстве сайта. Без подписки
+    // действует дневная квота тарифа, промо-бонус расходуется после неё.
+    const access = await pool.query(
+      'SELECT public.release_package_quota($1,$2) AS quota, CASE WHEN $3 THEN public.promo_release_access($1,$2,false) ELSE false END AS promo',
       [req.user.id, trackId, usePromoRelease],
     );
-    if (!['creator', 'pro', 'label'].includes(tier.rows[0]?.tier?.tier_key) && !tier.rows[0]?.promo) {
-      return res.status(403).json({ error: 'Релиз-пакет доступен на тарифе «Музыкант» и выше' });
+    const daily = access.rows[0]?.quota || {};
+    if (daily.allowed !== true && !access.rows[0]?.promo) {
+      const limit = daily.limit ? ` (${daily.limit} в сутки на тарифе «Новичок»)` : '';
+      return res.status(403).json({
+        error: `Дневной лимит релиз-пакетов исчерпан${limit}. Без ограничений — на тарифе «Музыкант» и выше.`,
+        code: 'release_package_daily_limit_reached',
+      });
     }
 
     const track = await pool.query(
@@ -53,31 +59,6 @@ export async function prepareStudioReleasePackage(req, res, next) {
       [title, performer, author, hasLyrics, trackId, req.user.id],
     );
 
-    if (includeDeposit) {
-      const deposited = await pool.query(
-        "SELECT id FROM public.track_deposits WHERE track_id = $1 AND status = 'completed' LIMIT 1",
-        [trackId],
-      );
-      if (!deposited.rows[0]) {
-        const depositResponse = await fetch(`${denoUrl.replace(/\/$/, '')}/functions/v1/track-deposit`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', Authorization: authorization },
-          body: JSON.stringify({
-            trackId,
-            method: 'blockchain',
-            usePromo: usePromoDeposit,
-            authorData: {
-              performer_name: performer,
-              music_author: author,
-              lyrics_author: hasLyrics ? author : '',
-            },
-          }),
-        });
-        const depositResult = await depositResponse.json().catch(() => ({}));
-        if (!depositResponse.ok) return res.status(depositResponse.status).json(depositResult);
-      }
-    }
-
     const response = await fetch(`${denoUrl.replace(/\/$/, '')}/functions/v1/generate-release-package`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: authorization },
@@ -89,6 +70,8 @@ export async function prepareStudioReleasePackage(req, res, next) {
         release_genre: genre,
         has_lyrics: hasLyrics,
         include_deposit: includeDeposit,
+        create_deposit: includeDeposit,
+        use_deposit_promo: usePromoDeposit,
         move_to_my_releases: moveToMyReleases,
         cover_id: coverId,
         force_regenerate: true,

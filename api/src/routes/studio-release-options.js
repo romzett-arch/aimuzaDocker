@@ -15,9 +15,9 @@ export async function readStudioReleaseOptions(req, res, next) {
       return res.status(404).json({ error: 'Трек не найден' });
     }
     const { rows: [row] } = await client.query(
-      `SELECT public.get_user_subscription_tier($1) AS tier,
-              public.check_deposit_limit($1) AS quota,
+      `SELECT public.check_deposit_limit($1) AS quota,
               public.promo_release_access($1,$2,false) AS release_promo,
+              public.release_package_quota($1,$2) AS package_quota,
               EXISTS (SELECT 1 FROM jsonb_array_elements(public.get_my_promo_entitlements()) e WHERE e->>'kind' = 'deposit') AS deposit_promo,
               (SELECT price FROM public.get_deposit_method_catalog() WHERE method = 'blockchain' AND available) AS base_price,
               EXISTS (SELECT 1 FROM public.track_deposits WHERE user_id = $1 AND track_id = $2 AND method = 'blockchain' AND status = 'completed') AS deposited`,
@@ -25,11 +25,17 @@ export async function readStudioReleaseOptions(req, res, next) {
     );
     if (row.quota?.error || row.base_price == null) throw new Error('Не удалось проверить стоимость депонирования');
     await client.query('COMMIT');
-    const tariff = ['creator', 'pro', 'label'].includes(row.tier?.tier_key);
     const promoDeposit = !row.deposited && !row.quota?.is_free && row.deposit_promo && Number(row.base_price) > 0;
+    // Без подписки действует дневная квота тарифа; промо-бонус расходуется после неё.
+    const daily = row.package_quota || {};
     res.json({
-      canPrepare: tariff || row.release_promo,
-      promoRelease: !tariff && row.release_promo,
+      canPrepare: daily.allowed === true || row.release_promo,
+      promoRelease: daily.allowed !== true && row.release_promo,
+      packageQuota: {
+        unlimited: daily.unlimited === true,
+        limit: Number(daily.limit || 0),
+        remaining: Number(daily.remaining || 0),
+      },
       deposit: {
         price: row.deposited || row.quota?.is_free || promoDeposit ? 0 : Number(row.base_price),
         promo: promoDeposit,

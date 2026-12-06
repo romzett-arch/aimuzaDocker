@@ -4,7 +4,7 @@ import { requireAuth } from '../middleware/auth.js';
 import { registerStudioReleaseAlbums } from './studio-release-albums.js';
 import { readStudioReleaseOptions } from './studio-release-options.js';
 import { prepareStudioReleasePackage } from './studio-release-package.js';
-import { needsNickname } from '../security/profile-onboarding.js';
+import { userBootstrap } from './studio-bootstrap.js';
 import { createStudioGeneration } from '../services/studio-generate.js';
 import { issueAudioReference } from '../services/studio-audio-reference.js';
 import { createStudioTracksRouter, studioTrackDto } from '../services/studio-tracks.js';
@@ -14,38 +14,6 @@ const router = Router();
 const cleanText = (value, limit) => typeof value === 'string' ? value.trim().slice(0, limit) : '';
 const validUuid = (value) => typeof value === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
 const generationPolls = new Map();
-
-async function userBootstrap(userId) {
-  const [profile, tracks, releases, service, subscription, tier] = await Promise.all([
-    pool.query('SELECT p.user_id AS profile_id, p.username, p.avatar_url, p.balance, u.email, u.raw_user_meta_data FROM auth.users u LEFT JOIN public.profiles p ON p.user_id = u.id WHERE u.id = $1', [userId]),
-    pool.query("SELECT count(*)::integer AS total FROM public.tracks WHERE user_id = $1", [userId]),
-    pool.query("SELECT count(*)::integer AS total FROM public.silk_releases WHERE user_id = $1", [userId]),
-    pool.query("SELECT name, price_rub FROM public.addon_services WHERE name IN ('generate_music_v6', 'vocal_separation', 'generate_lyrics') AND is_active IS TRUE"),
-    pool.query("SELECT status, current_period_end FROM public.user_subscriptions WHERE user_id = $1 AND status IN ('active', 'canceled') AND current_period_end > now() ORDER BY current_period_end DESC LIMIT 1", [userId]),
-    pool.query('SELECT public.get_user_subscription_tier($1) AS tier', [userId]),
-  ]);
-  const profileRow = profile.rows[0] || {};
-  return {
-    id: userId,
-    name: profileRow.username || 'Пользователь',
-    email: profileRow.email || null,
-    avatarUrl: profileRow.avatar_url || null,
-    tariff: {
-      key: tier.rows[0]?.tier?.tier_key || 'free',
-      name: ({ free: 'Новичок', creator: 'Музыкант', pro: 'Артист', label: 'Лейбл' })[tier.rows[0]?.tier?.tier_key] || 'Новичок',
-    },
-    authed: true,
-    nicknameRequired: profileRow.profile_id ? needsNickname(profileRow.raw_user_meta_data || {}, profileRow.username) : undefined,
-    balance: Number(profileRow.balance || 0),
-    currency: 'RUB',
-    generationPrice: Number(service.rows.find((row) => row.name === 'generate_music_v6')?.price_rub || 0),
-    vocalSeparationPrice: Number(service.rows.find((row) => row.name === 'vocal_separation')?.price_rub || 0),
-    lyricsGenerationPrice: Number(service.rows.find((row) => row.name === 'generate_lyrics')?.price_rub || 0),
-    stats: { tracks: tracks.rows[0]?.total || 0, releases: releases.rows[0]?.total || 0 },
-    subscription: subscription.rows[0] || null,
-    canPrepareReleasePackage: ['creator', 'pro', 'label'].includes(tier.rows[0]?.tier?.tier_key),
-  };
-}
 
 router.get('/bootstrap', requireAuth, async (req, res, next) => {
   try { res.json(await userBootstrap(req.user.id)); } catch (error) { next(error); }
