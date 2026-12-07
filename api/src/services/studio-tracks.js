@@ -8,32 +8,44 @@ import { stripStudioTrackMetadata } from './studio-generation-input.js';
 // reuseSettings — вход последней генерации из generation_logs для «Пересоздать
 // по тем же настройкам»; у треков без лога поле null.
 
-function reuseSettingsDto(params) {
-  if (!params || typeof params !== 'object') return null;
+const text = (value) => typeof value === 'string' ? value.trim() : '';
+
+function reuseSettingsDto(params, track) {
+  const { mode, customMode } = params ?? {};
+  const isStudio = mode === 'custom' || mode === 'simple';
+  if (!isStudio && typeof customMode !== 'boolean') return null;
+
+  const custom = isStudio ? mode === 'custom' : customMode;
+  const instrumental = params.instrumental === true;
+  // The main site stores custom-mode lyrics in prompt. Studio writes lyrics separately.
+  const savedLyrics = custom ? text(isStudio ? params.lyrics : params.prompt) || text(track.lyrics) : '';
+  const description = stripStudioTrackMetadata(track.description);
+  const style = text(params.style);
   return {
-    mode: params.mode === 'custom' ? 'custom' : 'simple',
-    prompt: typeof params.prompt === 'string' ? params.prompt : '',
+    mode: custom ? 'custom' : 'simple',
+    prompt: custom ? '' : text(params.prompt) || description,
     title: typeof params.title === 'string' ? params.title : '',
-    lyrics: typeof params.lyrics === 'string' ? params.lyrics : '',
-    style: typeof params.style === 'string' ? params.style : '',
+    lyrics: instrumental ? '' : savedLyrics,
+    style: custom ? style || (description !== savedLyrics ? description : '') : '',
     negativeTags: typeof params.negativeTags === 'string' ? params.negativeTags : '',
     vocalGender: params.vocalGender === 'm' || params.vocalGender === 'f' ? params.vocalGender : null,
     tempo: Number.isInteger(params.tempo) && params.tempo > 0 ? params.tempo : 0,
     duration: Number.isInteger(params.duration) && params.duration >= 10 ? params.duration : 0,
-    instrumental: params.instrumental === true,
+    instrumental,
   };
 }
 
 export function studioTrackDto(track) {
   const params = track.generation_params;
+  const reuseSettings = reuseSettingsDto(params, track);
   return {
     id: track.id,
     title: track.title || 'Новый трек',
-    prompt: stripStudioTrackMetadata(track.description),
+    prompt: reuseSettings ? reuseSettings.style || reuseSettings.prompt : stripStudioTrackMetadata(track.description),
     lyrics: track.lyrics || null,
     styleTags: '[]',
     instrumental: params?.instrumental === true,
-    reuseSettings: reuseSettingsDto(params),
+    reuseSettings,
     status: track.status === 'pending' ? 'queued' : track.status,
     stage: track.status === 'completed' ? 'Готово' : track.status === 'failed' ? 'Ошибка' : 'Генерация',
     progress: track.status === 'completed' ? 100 : track.status === 'processing' ? 55 : 10,

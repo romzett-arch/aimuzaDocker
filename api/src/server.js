@@ -54,6 +54,7 @@ import { maintenanceGuard } from './middleware/maintenance.js';
 import { isStorageObjectUpload } from './security/storage-rate-limit.js';
 import { blockedUserGuard } from './middleware/blocked-user.js';
 import { startContestLifecycle } from './services/contestLifecycle.js';
+import { startCommunityFeedScheduler } from './services/community-feed-scheduler.js';
 import { startSubscriptionRenewal } from './services/subscription-renewal.js';
 import {
   LOGIN_FAILURE_LIMIT,
@@ -209,6 +210,7 @@ async function start() {
   const server=app.listen(PORT, '0.0.0.0', () => {
     console.log(`[API] aimuza-api listening on :${PORT}`);
     startContestLifecycle();
+    startCommunityFeedScheduler();
     startSubscriptionRenewal();
     startMediaLifecycle();
     startLyricsRecovery();

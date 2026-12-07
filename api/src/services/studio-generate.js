@@ -83,7 +83,7 @@ export async function createStudioGeneration(req, res, next) {
       }
     }
 
-    const description = input.mode === 'custom' ? input.lyrics || input.style : input.prompt;
+    const description = input.mode === 'custom' ? input.style : input.prompt;
     const [firstDescription, secondDescription] = studioVariantDescriptions(description);
     const created = await client.query(
       `INSERT INTO public.tracks (user_id, title, description, lyrics, status, is_public, audio_reference_url)
